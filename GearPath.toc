@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: GearPath
+## Notes: A gear to-do list: pre-raid, PvP and raid pieces of your spec, easiest first.
+## Notes-frFR: Ta liste d'équipement à faire : pièces pré-raid, JcJ et raid de ta spé, les plus faciles d'abord.
+## Author: Hasuwini77 (Team Baguette)
+## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Chest_Chain_15
+## Category: Inventory
+## Category-frFR: Inventaire
+## SavedVariables: GearPathDB
+## SavedVariablesPerCharacter: GearPathCharDB
+## AddonCompartmentFunc: GearPath_OnAddonCompartmentClick
+## X-License: MIT
+## X-Website: https://github.com/hasuwini77/gearpath
+
+Locales.lua
+Data.lua
+Data\Shaman.lua
+Core.lua
+Owned.lua
+Route.lua
+UI.lua
+MinimapButton.lua

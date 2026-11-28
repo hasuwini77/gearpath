@@ -3,7 +3,7 @@
 ## Notes: A gear to-do list: pre-raid, PvP and raid pieces of your spec, easiest first.
 ## Notes-frFR: Ta liste d'équipement à faire : pièces pré-raid, JcJ et raid de ta spé, les plus faciles d'abord.
 ## Author: Hasuwini77 (Team Baguette)
-## Version: 0.1.0
+## Version: @project-version@
 ## IconTexture: Interface\Icons\INV_Chest_Chain_15
 ## Category: Inventory
 ## Category-frFR: Inventaire

@@ -2,6 +2,8 @@ local ADDON, ns = ...
 local L = ns.L
 
 ns.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version") or "dev"
+-- A copy that was not packaged still carries the packager's token.
+if type(ns.version) ~= "string" or ns.version:find("@", 1, true) then ns.version = "dev" end
 
 local LOG_MAX = 100
 local RESCAN_DELAY = 0.3    -- bag events come in bursts: one scan for the lot
@@ -159,8 +161,9 @@ local function Announce()
                 local where = ns.Owned.Where(id)
                 if where and where ~= "ticked" and not seen[id] then
                     seen[id] = true
-                    -- What was there at the first login is not news.
-                    if not first then
+                    -- What was there at the first login is not news, nor is
+                    -- what the bank held before it was first opened.
+                    if not first and where ~= "bank" then
                         local plan = ns.Route.Build(spec, listKey, mode, ns.Owned.Has)
                         ns.Print(L.GOT:format(ns.ItemName(item), L["LIST_" .. listKey], plan.done, plan.total))
                     end
@@ -204,8 +207,7 @@ function ns.Toggle()
         ns.UI.Hide()
     else
         ns.Owned.Scan()
-        ns.UI.Show()
-        ns.Refresh()
+        if Guarded("window", ns.UI.Show) then ns.Refresh() end
     end
 end
 
@@ -254,6 +256,12 @@ local function Snapshot()
             snapshot.lists[listKey] = { done = plan.done, total = plan.total, groups = groups }
         end
     end
+    -- The bag numbering of this client, to check the bank scan against.
+    if type(Enum) == "table" and type(Enum.BagIndex) == "table" then
+        snapshot.bagIndex = {}
+        for name, index in pairs(Enum.BagIndex) do snapshot.bagIndex[name] = index end
+    end
+    snapshot.bagSlots = { NUM_BAG_SLOTS, NUM_BANKBAGSLOTS }
     snapshot.window = ns.UI.State()
     snapshot.minimap = ns.MinimapButton.State()
     GearPathDB.debug = snapshot
@@ -316,7 +324,9 @@ local handlers = {
     BANKFRAME_CLOSED = function() bankOpen = false end,
     PLAYERBANKSLOTS_CHANGED = ScanBank,
     -- A name or an icon the client had to fetch has arrived.
-    GET_ITEM_INFO_RECEIVED = function()
+    -- success is false for an item this client does not have: nothing to redraw.
+    GET_ITEM_INFO_RECEIVED = function(_, success)
+        if success == false then return end
         if ns.UI.IsShown() then ns.UI.QueueRender() end
     end,
 }

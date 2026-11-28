@@ -42,11 +42,16 @@ local lineCount, renderPending = 0, false
 
 -- Name, quality and link as the client knows them. Asks the client to load
 -- an item it has not seen yet: GET_ITEM_INFO_RECEIVED redraws the list.
+local requested = {}    -- asked once: an item the client lacks is not asked for again
+
 local function ItemInfo(id)
     local name, link, quality = ns.Try(C_Item and C_Item.GetItemInfo, id)
     if not name then name, link, quality = ns.Try(GetItemInfo, id) end
     if type(name) ~= "string" or ns.Secret(name) then
-        ns.Try(C_Item and C_Item.RequestLoadItemDataByID, id)
+        if not requested[id] then
+            requested[id] = true
+            ns.Try(C_Item and C_Item.RequestLoadItemDataByID, id)
+        end
         return nil
     end
     return name, link, type(quality) == "number" and not ns.Secret(quality) and quality or nil
@@ -231,6 +236,7 @@ local function Select(button, on)
     button.label:SetTextColor(color[1], color[2], color[3])
 end
 
+-- Builds the window into `frame`. UI.Show keeps it only when all of it was built.
 local function Build()
     frame = CreateFrame("Frame", "GearPathFrame", UIParent, "BackdropTemplate")
     frame:SetSize(WIDTH, 200)
@@ -552,7 +558,15 @@ function UI.IsShown()
 end
 
 function UI.Show()
-    if not frame then Build() end
+    if not frame then
+        local ok, err = pcall(Build)
+        if not ok then
+            -- Half a window is worse than none: the next try starts over.
+            if frame then pcall(frame.Hide, frame) end
+            frame = nil
+            error(err, 0)
+        end
+    end
     frame:Show()
 end
 

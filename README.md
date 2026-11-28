@@ -53,7 +53,7 @@ The snapshot holds your class, level, the list pieces you own and where they wer
 
 1. Copy `Data/Shaman.lua` to `Data/<Class>.lua` and call `ns.Data.Register("<CLASSTOKEN>", { ... })`. The format is described at the top of `Data.lua`.
 2. Add the file to `GearPath.toc` after `Data\Shaman.lua`, and to `FILES` in `tests/run.lua`.
-3. Add any new zone, faction or quest line name to `Locales.lua`, in English and in French.
+3. Add any new zone, faction or quest line name to `Locales.lua`, in English and in French, and any new dungeon to `Data.DUNGEONS` with the level it opens at.
 4. Run `luajit tests/run.lua` and `python3 tools/verify_items.py`.
 
 A quest that asks for a dungeon run or a long farm is a `chain`, never a `quest`: a `quest` in the open world is listed first, as the easiest thing to do.

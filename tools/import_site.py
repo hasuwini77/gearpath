@@ -10,6 +10,9 @@ addon reads, and each item is checked on Wowhead's Forever tooltip, which
 gives its English name, required level, binding, rank and reputation.
 
 This is a start, run once per class: the Lua file is then kept by hand.
+What it cannot know and must be added: the talent tab and role of each spec,
+the notes, the raid list, the Tier 0.5 turn-in numbers, and which "quest" is
+really a long one (a "chain"). The tests say what is missing.
 """
 import json
 import re
@@ -66,10 +69,11 @@ def source(pick, facts):
         return '{ "ah" }', True
     found = re.match(r"quête de l'ensemble T0\.5 .*\((\w+), (\w+)\)", line)
     if found:
-        return '{ "chain", "T05", "%s", "%s" }' % (found.group(1), ZONES[found.group(2)]), False
+        # The turn-in number (1 to 4) is added by hand: see Data/Shaman.lua.
+        return '{ "chain", "T05" }', False
     found = re.match(r"quête des 1200 tickets \((.+)\)", line)
     if found:
-        return '{ "quest", "1200 Tickets", "%s" }' % ZONES[found.group(1)], False
+        return '{ "chain", "DMF" }', False
     found = re.match(r"quête (.+) \((.+)\)$", line)
     if found:
         return '{ "quest", %s, "%s" }' % (lua_string(found.group(1)), ZONES[found.group(2)]), False

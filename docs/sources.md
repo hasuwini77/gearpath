@@ -40,7 +40,8 @@ Read on the tooltips by hand:
 - **PvP prices and the rank asked for the blue pieces.** Guides give honor and battleground mark prices; Blizzard mentions a rank without a number; Wowhead's item pages show none.
 - **The dungeon currency.** One Tarnished Undermine Real per level 55+ dungeon boss per day is in the wiki; prices at Pix Xizzix come from a boosting site only.
 - **Whether a crafter can make a bind-on-pickup piece for someone else.**
-- **Hammer of Revitalization.** Isalien was a boss summoned by the Tier 0.5 quest line in Classic. Not rechecked on Forever.
+- **Hammer of Revitalization.** Isalien was a boss summoned by the Tier 0.5 quest line in Classic. Not rechecked on Forever, so the piece is listed under "Long quests and farms" and says so.
+- **The bank's bag numbers.** The bank scan reads bag -1 and the bags after the carried ones, as Classic does. `/gearpath debug` records the client's own numbering to settle it.
 - **The quest lines behind *In Dreams* and *The Argent Hold*.** Their length (a Stratholme run each) is the Classic one.
 - **Raid loot.** Barrow Deeps, Hyjal Summit and Onyxia's Lair open on 9 December 2026. No loot table is published.
 - **French names of quests and bosses.** They stay in English in the lists. Item names come from the game client in its own language.
@@ -53,7 +54,7 @@ Claims taken from an AI-written gearing answer for a Horde Restoration Shaman, e
 |---|---|
 | "Buy the Premier **Linkmail** shoulders and boots" | Wrong faction. Linkmail is the Alliance set (Lieutenant Commander's Wartide). The Horde pieces are Premier **Ringmail** Pauldrons and Walkers (Champion's Wartide). Same stats, same bonus. |
 | "Two pieces give +44 healing" | True for the blue set of either faction. The epic set gives +20 Stamina at two pieces and the +44 healing at six. |
-| "Polished Driftwood Icon is the best relic" | It is a level 20 crafted relic, and Wowhead's Restoration guide does rank it first at 60 (8% of mana regeneration while casting). |
+| "Polished Driftwood Icon is the best relic" | It is a level 20 crafted relic, and Wowhead's Restoration guide does rank it first at 60 (8% of mana regeneration while casting). The list here keeps Tidal Totem first, the pick of the other guides, and the Icon second: it binds when picked up, so it may ask you to be the enchanter. |
 | "Wear mail and a shield in PvP", followed by cloth pieces and daggers | The cloth and dagger picks come from the PvE healing list, where armor matters less. The PvP list here keeps mail, a one-hand weapon and a shield. |
 
 Two more claims from the same answer are not about gear and were not settled: that a dual-spec action bar bug was fixed on 13 November (an addon page still described it on 27 November), and a "Ghost Wolf Deep Restoration" build (found in none of the guides read).

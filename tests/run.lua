@@ -134,7 +134,7 @@ local function NewGame(options)
         RequestLoadItemDataByID = function(id) world.requested = world.requested or {}; world.requested[id] = true end,
     }
     _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
-    _G.C_AddOns = { GetAddOnMetadata = function() return "0.1.0" end }
+    _G.C_AddOns = { GetAddOnMetadata = function() return options.version or "0.1.0" end }
     _G.GetTalentTabInfo = options.talents and function(tab)
         return "Tree", "icon", options.talents[tab] or 0
     end or nil
@@ -624,6 +624,29 @@ test("a new piece is announced once, not what was there at first login", functio
     eq(#chat, first + 1, "not said twice")
 end)
 
+test("what the bank already held is not announced as new", function()
+    local ns = Load()
+    ns.Fire("PLAYER_EQUIPMENT_CHANGED")
+    RunTimers()
+    local before = #chat
+    world.bank[-1] = { 18510, 16058 }
+    ns.Fire("BANKFRAME_OPENED")
+    RunTimers()
+    eq(ns.Owned.Where(18510), "bank", "found in the bank")
+    eq(#chat, before, "and nothing is said")
+    -- Taken out of the bank later: still not news.
+    world.bank[-1] = { 16058 }
+    world.bags[0][1] = 18510
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#chat, before, "nor when it moves to the bags")
+end)
+
+test("a copy that was not packaged calls itself dev", function()
+    eq(Load({ version = "@project-version@" }).version, "dev", "the packager's token")
+    eq(Load({ version = "0.3.0" }).version, "0.3.0", "a packaged version")
+end)
+
 ---------------------------------------------------------------------------
 -- The choice of spec, list and mode
 ---------------------------------------------------------------------------
@@ -778,6 +801,40 @@ test("the tooltip gives the source and the other pieces of the slot", function()
     check(lines:match("item " .. row.step.item[1]), "the game's tooltip of the item")
     check(lines:match("Knowledge of the Timbermaw"), "the tailor's belt is in the ladder")
     check(lines:match("Click"), "the click hint")
+end)
+
+test("an item the client does not have is asked for once and never loops", function()
+    local ns = Load()
+    local asked = {}
+    C_Item.RequestLoadItemDataByID = function(id) asked[id] = (asked[id] or 0) + 1 end
+    GearPathCharDB = { spec = "restoration", list = "raid", mode = "best" }
+    Slash("")
+    eq(asked[16309], 1, "asked when first drawn")
+    ns.Fire("GET_ITEM_INFO_RECEIVED", 16309, false)
+    eq(#timers, 0, "a failed answer redraws nothing")
+    ns.Fire("GET_ITEM_INFO_RECEIVED", 16309, true)
+    RunTimers()
+    ns.Refresh()
+    eq(asked[16309], 1, "not asked again")
+end)
+
+test("a window that failed to build is built again on the next try", function()
+    local ns = Load()
+    local real = CreateFrame
+    local calls = 0
+    _G.CreateFrame = function(...)
+        calls = calls + 1
+        if calls == 3 then error("no such template") end
+        return real(...)
+    end
+    Slash("")
+    check(not ns.UI.IsShown(), "no half-built window")
+    eq(#chat, 1, "the error is said")
+    check(GearPathDB.log[1]:match("no such template"), "and logged")
+    _G.CreateFrame = real
+    Slash("")
+    check(ns.UI.IsShown(), "the next try builds it whole")
+    check(#Rows() > 0, "with its rows")
 end)
 
 test("a class without a list gets a plain message", function()

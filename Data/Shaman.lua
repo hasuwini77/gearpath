@@ -450,8 +450,8 @@ ns.Data.Register("SHAMAN", {
                         },
                         { slot = "RELIC",
                             { 272431, "Tidal Totem", lvl = 60, src = { "token", "Pix Xizzix", "STV", "REAL" } },
-                            { 228176, "Totem of Thunder", lvl = 60, src = { "craft", "ENCH" } },
                             { 249398, "Polished Driftwood Icon", lvl = 20, src = { "craft", "ENCH" } },
+                            { 228176, "Totem of Thunder", lvl = 60, src = { "craft", "ENCH" } },
                             { 23199, "Totem of the Storm", lvl = 60, boe = true, src = { "ah" } },
                             { 272433, "Burning Totem", lvl = 60, src = { "token", "Pix Xizzix", "STV", "REAL" } },
                         },
@@ -507,7 +507,7 @@ ns.Data.Register("SHAMAN", {
                         { slot = "MAINHAND",
                             { 272681, "Premier High Warlord's Battle Mace", lvl = 60, src = { "rank", 14 } },
                             -- Isalien was a boss summoned by the Tier 0.5 quest line in Classic; not rechecked on Forever.
-                            { 22315, "Hammer of Revitalization", lvl = 56, src = { "dungeon", "DM", "Isalien" } },
+                            { 22315, "Hammer of Revitalization", lvl = 56, src = { "chain", "ISALIEN" } },
                             { 18491, "Lorespinner", src = { "quest", "Lethtendris's Web", "DM" } },
                         },
                         { slot = "OFFHAND",

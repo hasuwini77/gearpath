@@ -79,7 +79,8 @@ end
 -- from the lowest to the highest, then the long hauls. A quest that asks for
 -- a dungeon run or a long farm is a "chain", never a "quest" in the world.
 local function DungeonTier(zone)
-    return 30 + (Data.DUNGEONS[zone] - 40) / 2
+    -- A dungeon missing from DUNGEONS counts as a level 60 one.
+    return 30 + ((Data.DUNGEONS[zone] or 60) - 40) / 2
 end
 
 -- The group a piece is listed under: key, effort, title and, for a dungeon,

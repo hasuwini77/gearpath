@@ -1,0 +1,123 @@
+local _, ns = ...
+local Data = ns.Data
+
+-- Turns one list of a spec into the to-do: one step per slot, grouped by
+-- where the piece comes from, easiest group first.
+local Route = {}
+ns.Route = Route
+
+-- A piece that asks for a profession to be worn is only for those who
+-- already wear it: nobody is sent to learn Tailoring for a belt.
+local function Reachable(item, has)
+    return not item.needs or has(item[1])
+end
+
+-- The rung of a slot to aim for. "best": the first reachable one. "fast":
+-- the reachable one that costs the least effort, the better one on a tie.
+local function Target(slot, mode, has)
+    local chosen, effort
+    for index, item in ipairs(slot) do
+        if Reachable(item, has) then
+            if mode ~= "fast" then return index end
+            local cost = Data.Effort(item)
+            if not effort or cost < effort then chosen, effort = index, cost end
+        end
+    end
+    return chosen or 1
+end
+
+-- A long haul: a reputation grind, a long quest line, a rare world drop or a
+-- PvP rank. The route then also lists the easiest piece of the slot, to wear
+-- in the meantime (for an epic PvP piece: the blue one it is made from).
+local function Long(item)
+    local kind = item.src[1]
+    return item.long or kind == "chain" or kind == "rank" or (kind == "ah" and item.src.rare) or false
+end
+
+-- The best rung the character holds, if any.
+local function Held(slot, has)
+    for index, item in ipairs(slot) do
+        if has(item[1]) then return index end
+    end
+    return nil
+end
+
+local function AddStep(groups, byKey, step)
+    local key, tier, title, level = Data.Group(step.item)
+    local group = byKey[key]
+    if not group then
+        group = { key = key, tier = tier, title = title, level = level, steps = {}, todo = 0 }
+        byKey[key] = group
+        groups[#groups + 1] = group
+    end
+    if tier < group.tier then group.tier = tier end
+    group.steps[#group.steps + 1] = step
+    if not step.done then group.todo = group.todo + 1 end
+end
+
+-- has(id) says whether the character holds an item; level is the character's.
+-- Returns { groups, total, done, notes }.
+function Route.Build(spec, listKey, mode, has, level)
+    local list = spec and spec.lists[listKey]
+    local plan = { groups = {}, total = 0, done = 0, notes = list and list.notes or nil }
+    if not list then return plan end
+    local byKey = {}
+    for order, slot in ipairs(list.slots) do
+        local target = Target(slot, mode, has)
+        local held = Held(slot, has)
+        local done = held ~= nil and held <= target
+        plan.total = plan.total + 1
+        if done then plan.done = plan.done + 1 end
+        local item = slot[done and held or target]
+        AddStep(plan.groups, byKey, {
+            order = order,
+            slot = slot.slot,
+            ladder = slot,
+            item = item,
+            done = done,
+            -- A lesser piece of this slot the character already holds.
+            have = not done and held and slot[held] or nil,
+            locked = not done and item.lvl ~= nil and level ~= nil and level < item.lvl,
+        })
+        -- The piece to aim for is a long haul: say what to wear until then.
+        if not done and Long(item) and not held then
+            local easy = Target(slot, "fast", has)
+            if easy ~= target then
+                AddStep(plan.groups, byKey, {
+                    order = order,
+                    slot = slot.slot,
+                    ladder = slot,
+                    item = slot[easy],
+                    done = false,
+                    standin = true,
+                    locked = slot[easy].lvl ~= nil and level ~= nil and level < slot[easy].lvl,
+                })
+            end
+        end
+    end
+    for _, group in ipairs(plan.groups) do
+        table.sort(group.steps, function(a, b)
+            if a.done ~= b.done then return b.done end
+            if a.order ~= b.order then return a.order < b.order end
+            return (a.standin and 1 or 0) < (b.standin and 1 or 0)
+        end)
+    end
+    -- Finished groups sink to the bottom; the rest go from easy to hard.
+    table.sort(plan.groups, function(a, b)
+        local aDone, bDone = a.todo == 0, b.todo == 0
+        if aDone ~= bDone then return bDone end
+        if a.tier ~= b.tier then return a.tier < b.tier end
+        return a.key < b.key
+    end)
+    return plan
+end
+
+-- Done and total of every list of a spec, for the tabs.
+function Route.Counts(spec, mode, has)
+    local counts = {}
+    for _, listKey in ipairs(Data.LISTS) do
+        local plan = Route.Build(spec, listKey, mode, has)
+        counts[listKey] = { done = plan.done, total = plan.total }
+    end
+    return counts
+end

@@ -1,0 +1,8 @@
+package-as: GearPath
+
+ignore:
+  - tests
+  - tools
+  - docs
+  - README.md
+  - .github

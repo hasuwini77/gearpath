@@ -17,6 +17,10 @@ rsync -a --delete \
     --include '/Data/' --include '/Data/*.lua' \
     --exclude '*' ./ "$ADDONS/GearPath/"
 
+# The packager writes the version on a release; a copy from a clone gets it here.
+VERSION="$(git describe --tags --always 2>/dev/null || echo dev)"
+sed -i.bak "s/@project-version@/$VERSION/" "$ADDONS/GearPath/GearPath.toc" && rm -f "$ADDONS/GearPath/GearPath.toc.bak"
+
 # Every file the TOC lists must be there.
 while IFS= read -r file; do
     file="${file//\\//}"

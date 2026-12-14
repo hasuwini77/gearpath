@@ -143,13 +143,37 @@ function ns.Talents()
     if not class then return {} end
     local points, source = TabPoints(class), "tabs"
     if not points then points, source = TraitPoints(), "traits" end
-    talents = { points = points, source = points and source or nil }
+    -- Nothing read (talents not loaded yet at login, or no point spent) is
+    -- not kept: the next call asks again.
+    if not points then return {} end
+    local read = { points = points, source = source }
     local most
     for _, spec in ipairs(class.specs) do
-        local value = points and points[spec.tab]
-        if value and value > 0 and (not most or value > most) then talents.spec, most = spec.key, value end
+        local value = points[spec.tab]
+        if value and value > 0 and (not most or value > most) then read.spec, most = spec.key, value end
     end
+    talents = read
     return talents
+end
+
+-- For the debug snapshot: what the trait tree looks like on this client, to
+-- check the reading by thirds against it. The distinct x positions, in order.
+function ns.TraitShape()
+    if type(C_Traits) ~= "table" then return nil end
+    local config = Number(ns.Try(C_ClassTalents and C_ClassTalents.GetActiveConfigID))
+    local info = config and ns.Try(C_Traits.GetConfigInfo, config)
+    local trees = type(info) == "table" and info.treeIDs
+    if type(trees) ~= "table" then return { config = config } end
+    local nodes = TraitNodes(config, trees) or {}
+    local seen, xs = {}, {}
+    for _, node in ipairs(nodes) do
+        if not seen[node.x] then
+            seen[node.x] = true
+            xs[#xs + 1] = node.x
+        end
+    end
+    table.sort(xs)
+    return { config = config, trees = #trees, nodes = #nodes, xs = xs }
 end
 
 function ns.ForgetTalents()
@@ -181,8 +205,13 @@ function ns.Choice()
     local fromTalents = ns.Talents().spec
     -- A spec picked by hand (to plan another one) holds until the talents
     -- change spec: a dual spec switch or a respec leads again.
-    if char.spec and char.specFrom and fromTalents and fromTalents ~= char.specFrom then
-        char.spec, char.specFrom = nil, nil
+    if char.spec and fromTalents then
+        if not char.specFrom then
+            -- A pick from before the talents could be read: it holds from now.
+            char.specFrom = fromTalents
+        elseif fromTalents ~= char.specFrom then
+            char.spec, char.specFrom = nil, nil
+        end
     end
     local spec = ns.Data.Spec(class, char.spec)
     if not spec then
@@ -233,6 +262,7 @@ local function Announce()
     local seen = type(GearPathCharDB) == "table" and GearPathCharDB.seen
     if not class or type(seen) ~= "table" then return end
     local first = not seen.started
+    local news = false
     seen.started = true
     for _, listKey in ipairs(ns.Data.LISTS) do
         local list = spec.lists[listKey]
@@ -247,13 +277,18 @@ local function Announce()
                     if not first and where ~= "bank" then
                         local plan = ns.Route.Build(spec, listKey, mode, ns.Owned.Has, ns.PlayerLevel())
                         ns.Print(L.GOT:format(ns.ItemName(item), L["LIST_" .. listKey], plan.done, plan.total))
-                        local nextUp = ns.Route.Next(plan)
-                        if nextUp and #nextUp.steps > 0 then
-                            ns.Print(L.NEXT_CHAT:format(ns.NextTitle(nextUp), #nextUp.steps))
-                        end
+                        news = true
                     end
                 end
             end
+        end
+    end
+    -- Several pieces at once (a mail, a quest) are followed by one line.
+    if news then
+        local _, _, listKey = ns.Choice()
+        local nextUp = ns.Route.Next(ns.Route.Build(spec, listKey, mode, ns.Owned.Has, ns.PlayerLevel()))
+        if nextUp and #nextUp.steps > 0 then
+            ns.Print(L.NEXT_CHAT:format(ns.NextTitle(nextUp), #nextUp.steps))
         end
     end
 end
@@ -322,6 +357,13 @@ function ns.Toggle()
     end
 end
 
+local function Copy(source)
+    if type(source) ~= "table" then return nil end
+    local copy = {}
+    for key, value in pairs(source) do copy[key] = value end
+    return copy
+end
+
 local function Exists(path)
     local value = _G
     for part in path:gmatch("[^.]+") do
@@ -346,7 +388,7 @@ local function Snapshot()
         list = list,
         mode = mode,
         -- Which talent events this client fired since login.
-        talentEvents = ns.talentEvents,
+        talentEvents = Copy(ns.talentEvents),
         api = {},
         lists = {},
     }
@@ -385,7 +427,9 @@ local function Snapshot()
     snapshot.bagSlots = { NUM_BAG_SLOTS, NUM_BANKBAGSLOTS }
     -- How the talents were read just now, and the points per tab.
     ns.ForgetTalents()
-    snapshot.talents = ns.Talents()
+    local read = ns.Talents()
+    snapshot.talents = { spec = read.spec, source = read.source, points = Copy(read.points) }
+    snapshot.traits = ns.TraitShape()
     snapshot.window = ns.UI.State()
     snapshot.minimap = ns.MinimapButton.State()
     GearPathDB.debug = snapshot

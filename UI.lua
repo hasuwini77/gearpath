@@ -18,7 +18,6 @@ local ICON, CHECK = 26, 16
 local PIECE_GAP = 6
 local NEXT_PAD = 8
 local NEXT_HEIGHT = NEXT_PAD + 12 + 4 + 14 + 6 + ICON + NEXT_PAD    -- label, title, pieces
-local NEXT_SHORT = NEXT_PAD + 12 + 4 + 28 + NEXT_PAD                -- label, two lines of text
 local TEXT_LEFT = CHECK + 6 + ICON + 8
 local RIGHT_WIDTH = 64
 local WHEEL_STEP = 2
@@ -420,7 +419,10 @@ end
 -- Draws the next step at y and returns its height; 0 when the list is done.
 local function DrawNext(plan, y)
     local block = frame.next
-    for _, piece in ipairs(pieces) do piece:Hide() end
+    for _, piece in ipairs(pieces) do
+        piece.step = nil
+        piece:Hide()
+    end
     local nextUp = ns.Route.Next(plan)
     if not nextUp then
         block:Hide()
@@ -434,7 +436,9 @@ local function DrawNext(plan, y)
         block.title:SetWordWrap(true)
         block.title:SetText(L.NEXT_LEVEL:format(nextUp.level, nextUp.group.title))
         block.count:SetText("")
-        height = NEXT_SHORT
+        -- As tall as the sentence: a long zone name wraps to a third line.
+        local text = block.title:GetStringHeight()
+        height = NEXT_PAD + 16 + (type(text) == "number" and text > 0 and text or 28) + NEXT_PAD
     else
         block.title:SetWordWrap(false)
         block.title:SetText(ns.NextTitle(nextUp))

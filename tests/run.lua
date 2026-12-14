@@ -681,6 +681,19 @@ test("a new piece is announced once, not what was there at first login", functio
     eq(#chat, first + 2, "not said twice")
 end)
 
+test("several new pieces at once are followed by one next line", function()
+    local ns = Load()
+    ns.Fire("PLAYER_EQUIPMENT_CHANGED")
+    RunTimers()
+    local first = #chat
+    world.bags[0][1], world.bags[0][2] = 13969, 16667
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#chat, first + 3, "two pieces, one next line")
+    check(chat[first + 3]:match("Next: "), "the next line comes last: " .. tostring(chat[first + 3]))
+    check(not chat[first + 2]:match("Next: "), "and only once")
+end)
+
 test("what the bank already held is not announced as new", function()
     local ns = Load()
     ns.Fire("PLAYER_EQUIPMENT_CHANGED")
@@ -781,6 +794,42 @@ test("a spec picked by hand holds until the talents change spec", function()
     Slash("")
     Slash("")
     eq(select(2, ns.Choice()).key, "restoration", "read again on opening")
+end)
+
+test("talents that are not loaded yet are asked for again", function()
+    local ns = Load({ talents = { 0, 0, 0 } })
+    eq(ns.Talents().spec, nil, "nothing at login")
+    eq(select(2, ns.Choice()).key, "elemental", "the first spec meanwhile")
+    -- The talents arrive, and no event says so.
+    world.talents = { 0, 0, 31 }
+    eq(select(2, ns.Choice()).key, "restoration", "read on the next ask")
+end)
+
+test("a pick from an older version lets go on the next change of spec", function()
+    local ns = Load({ talents = { 0, 5, 31 } })
+    GearPathCharDB.spec = "elemental"    -- 0.1.0 kept the pick alone
+    eq(select(2, ns.Choice()).key, "elemental", "the old pick still shows")
+    eq(GearPathCharDB.specFrom, "restoration", "and now knows the talents it was made under")
+    world.talents = { 5, 31, 0 }
+    ns.Fire("ACTIVE_TALENT_GROUP_CHANGED")
+    RunTimers()
+    eq(select(2, ns.Choice()).key, "enhancement", "the switch leads again")
+end)
+
+test("the snapshot is a copy, with the shape of the trait tree", function()
+    local ns = Load({ traits = { { 0, 5 }, { 400, 1 }, { 800, 20 }, { 800, 3 } } })
+    ns.Fire("PLAYER_TALENT_UPDATE")
+    RunTimers()
+    Slash("debug")
+    local debug = GearPathDB.debug
+    eq(debug.talents.spec, "restoration", "the spec read")
+    eq(debug.talents.points[3], 23, "the points per tab")
+    eq(debug.traits.nodes, 4, "the nodes of the tree")
+    eq(table.concat(debug.traits.xs, ","), "0,400,800", "its distinct x positions, in order")
+    eq(debug.talentEvents.PLAYER_TALENT_UPDATE, 1, "the events so far")
+    ns.Fire("PLAYER_TALENT_UPDATE")
+    eq(debug.talentEvents.PLAYER_TALENT_UPDATE, 1, "a later event does not change the snapshot")
+    check(debug.talents ~= ns.Talents(), "nor is the reading the live table")
 end)
 
 test("no talent API: the first spec of the class", function()

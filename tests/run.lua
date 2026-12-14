@@ -324,9 +324,9 @@ test("groups go from the easiest source to the hardest", function()
     plan = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "best", Never, 60)
     local position = {}
     for index, group in ipairs(plan.groups) do position[group.key] = index end
-    check(position["craft"] < position["zone:BRD"], "gold before dungeons")
     check(position["zone:BRD"] < position["zone:SCHOLO"], "Blackrock Depths before Scholomance")
-    check(position["zone:SCHOLO"] < position["chain"], "dungeons before the long quest lines")
+    check(position["zone:SCHOLO"] < position["craft"], "dungeons before what costs gold")
+    check(position["craft"] < position["chain"], "gold before the long quest lines")
     check(position["chain"] < position["token"], "long quest lines before the dungeon currency")
     check(position["token"] < position["rep:FROSTWOLF"], "reputation last")
     local fast = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "fast", Never, 60)
@@ -339,10 +339,9 @@ test("fast mode takes the easiest piece of the slot", function()
     local best = ns.Route.Build(spec, "preraid", "best", Never, 60)
     local fast = ns.Route.Build(spec, "preraid", "fast", Never, 60)
     eq(StepOf(best, "TWOHAND").item[1], 19323, "best: The Unstoppable Force")
-    eq(StepOf(fast, "TWOHAND").item[1], 250617, "fast: the crafted Stormcarver")
-    eq(StepOf(fast, "HANDS").item[1], 15063, "fast: crafted gloves before a Scholomance drop")
-    -- A tie in effort keeps the better piece: three crafted legs, the first wins.
-    eq(StepOf(fast, "LEGS").item[1], 252606, "fast keeps Pristine Scorpid Leggings")
+    eq(StepOf(fast, "TWOHAND").item[1], 18538, "fast: Treant's Bane from Dire Maul, before the crafted Stormcarver")
+    eq(StepOf(fast, "HANDS").item[1], 14615, "fast: a Scholomance drop before crafted gloves")
+    eq(StepOf(fast, "LEGS").item[1], 14612, "fast: a Scholomance drop before the crafted legs")
     for _, group in ipairs(fast.groups) do
         for _, step in ipairs(group.steps) do
             for _, rung in ipairs(step.ladder) do
@@ -370,7 +369,7 @@ test("a long haul comes with something to wear meanwhile", function()
         local target = StepOf(plan, step.slot)
         check(ns.Data.Effort(step.item) < ns.Data.Effort(target.item), step.slot .. ": the stand-in is easier")
     end
-    eq(bySlot.TWOHAND and bySlot.TWOHAND.item[1], 250617, "Stormcarver until the Alterac Valley mace")
+    eq(bySlot.TWOHAND and bySlot.TWOHAND.item[1], 18538, "Treant's Bane until the Alterac Valley mace")
     eq(bySlot.WRIST and bySlot.WRIST.item[1], 12966, "a dungeon drop until the Tier 0.5 wrists")
     check(not bySlot.HEAD, "no stand-in for a piece that is not a long haul")
     -- Not counted: the slot is still one slot.
@@ -512,8 +511,8 @@ test("a piece above the character's level is marked", function()
     local spec = Spec(ns, "restoration")
     local plan = ns.Route.Build(spec, "pvp", "fast", Never, 46)
     local shield = StepOf(plan, "OFFHAND")
-    eq(shield.item[1], 279262, "fast: the crafted shield is the easiest")
-    check(shield.locked, "level 60 is above 46")
+    eq(shield.item[1], 17718, "fast: the Maraudon buckler before the crafted shield")
+    check(shield.locked, "level 48 is above 46")
     plan = ns.Route.Build(spec, "pvp", "fast", Never, 60)
     check(not StepOf(plan, "OFFHAND").locked, "wearable at 60")
 end)
@@ -732,6 +731,11 @@ test("the window shows names, sources, counts and the date", function()
     GearPathCharDB = { spec = "restoration", list = "preraid", mode = "best" }
     Slash("")
     local text = Texts()
+    -- The whole list, read page after page.
+    for _ = 1, 30 do
+        GearPathFrame.scripts.OnMouseWheel(GearPathFrame, -1)
+        text = text .. "\n" .. Texts()
+    end
     check(text:match("Couronne vivante"), "the client's name of a known item")
     check(text:match("Hide of the Wild"), "the English name while the client loads the item")
     check(world.requested[18510], "and the item is asked for")

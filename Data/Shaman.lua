@@ -34,8 +34,8 @@ local PVP_HEALER_NOTE = {
     frFR = "Soigner en JcJ : arme à une main et bouclier, pour l'armure et le blocage.",
 }
 local RAID_NOTE = {
-    enUS = "Raid loot is not published yet: Barrow Deeps, Hyjal Summit and Onyxia's Lair open on 9 December 2026. This list fills in then. Until that day, get the access to Onyxia.",
-    frFR = "Le butin de raid n'est pas encore publié : Barrow Deeps, Hyjal Summit et le repaire d'Onyxia ouvrent le 9 décembre 2026. La liste sera remplie à ce moment-là. D'ici là, prépare l'accès à Onyxia.",
+    enUS = "Barrow Deeps, Hyjal Summit and Onyxia's Lair opened on 9 December 2026. Their loot is not listed here yet. Until it is, get the access to Onyxia.",
+    frFR = "Barrow Deeps, Hyjal Summit et le repaire d'Onyxia ont ouvert le 9 décembre 2026. Leur butin n'est pas encore listé ici. D'ici là, prépare l'accès à Onyxia.",
 }
 
 -- First entry of a slot: the piece to aim for. The entries after it are

@@ -541,7 +541,7 @@ test("the raid list waits for the loot and says so", function()
         local plan = ns.Route.Build(spec, "raid", "best", Never, 60)
         eq(plan.total, 1, spec.key .. ": only the access to Onyxia")
         eq(plan.groups[1].steps[1].item[1], 16309, "Drakefire Amulet")
-        check(plan.notes and plan.notes[1].enUS:match("9 December 2026"), "the note gives the date")
+        check(plan.notes and plan.notes[1].enUS:match("not listed here yet"), "the note says the loot is missing")
     end
 end)
 

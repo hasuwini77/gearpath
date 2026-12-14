@@ -75,9 +75,12 @@ end
 -- Effort: where a piece sits in the route
 ---------------------------------------------------------------------------
 
--- Lower is easier. Solo quests and vendors first, then gold, then dungeons
--- from the lowest to the highest, then the long hauls. A quest that asks for
--- a dungeon run or a long farm is a "chain", never a "quest" in the world.
+-- Lower is easier. Solo quests and vendors first, then dungeons from the
+-- lowest to the highest, then what costs gold (a craft, the auction house),
+-- then the long hauls. A run gives its pieces for free, so the list never
+-- sends anyone to buy a piece while a dungeon still has one to give. A quest
+-- that asks for a dungeon run or a long farm is a "chain", never a "quest"
+-- in the world.
 local function DungeonTier(zone)
     -- A dungeon missing from DUNGEONS counts as a level 60 one.
     return 30 + ((Data.DUNGEONS[zone] or 60) - 40) / 2
@@ -101,7 +104,7 @@ function Data.Group(item)
         -- A rare world drop: on sale now and then, at a price few can pay.
         return "worlddrop", 48, L.GROUP_WORLDDROP
     elseif kind == "craft" or kind == "ah" then
-        return "craft", 20, L.GROUP_CRAFT
+        return "craft", 42, L.GROUP_CRAFT
     elseif kind == "dungeon" then
         local zone = src[2]
         return "zone:" .. zone, DungeonTier(zone), L["ZONE_" .. zone], Data.DUNGEONS[zone]

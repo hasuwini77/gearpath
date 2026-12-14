@@ -1,6 +1,6 @@
 # Sources
 
-Lists last checked: **2026-11-28**. Guides for Forever change within days; the raids open on 9 December 2026 and will change the lists again.
+Lists last checked: **2026-11-28**. Guides for Forever change within days; the raids opened on 9 December 2026 and change the lists again.
 
 ## What was read
 
@@ -43,7 +43,8 @@ Read on the tooltips by hand:
 - **Hammer of Revitalization.** Isalien was a boss summoned by the Tier 0.5 quest line in Classic. Not rechecked on Forever, so the piece is listed under "Long quests and farms" and says so.
 - **The bank's bag numbers.** The bank scan reads bag -1 and the bags after the carried ones, as Classic does. `/gearpath debug` records the client's own numbering to settle it.
 - **The quest lines behind *In Dreams* and *The Argent Hold*.** Their length (a Stratholme run each) is the Classic one.
-- **Raid loot.** Barrow Deeps, Hyjal Summit and Onyxia's Lair open on 9 December 2026. No loot table is published.
+- **Raid loot.** Barrow Deeps, Hyjal Summit and Onyxia's Lair opened on 9 December 2026. Their loot was not read yet: the Raid list holds the access to Onyxia only.
+- **How the spec is read on Forever.** The talents are one trait tree per class; the ranks bought are summed per third of its width, taken as the three talent tabs. `/gearpath debug` records the points found per tab to check it.
 - **French names of quests and bosses.** They stay in English in the lists. Item names come from the game client in its own language.
 
 ## Common claims, checked

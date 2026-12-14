@@ -4,13 +4,15 @@ A gear to-do list for **WoW Forever** (interface 16001). Pick a spec, follow the
 
 The first version covers the **Horde Shaman**: Restoration, Enhancement and Elemental. Other classes are one data file each (see [Adding a class](#adding-a-class)).
 
-**Not tested in the game yet.** The logic runs against a mocked client in the tests; the first real session may show API differences. `/gearpath debug` writes what is needed to fix them.
+The logic runs against a mocked client in the tests. If something looks wrong in the game, `/gearpath debug` writes what is needed to fix it.
 
 ## What it does
 
+- **Next step**, at the top: the one thing to do now ("Run Dire Maul") and the pieces it gives. It is the easiest source that still has a piece you can wear at your level. `/gearpath next` says it in chat.
 - Three lists per spec: **Pre-raid**, **PvP** and **Raid**.
 - One row per slot: the piece to aim for, and where it comes from.
-- Rows are grouped by source, easiest first: quests in the world, crafted or auction house, dungeons from the lowest to the highest, long quest lines, rare world drops, the dungeon currency vendor, reputations, PvP vendor, PvP ranks.
+- Rows are grouped by source, easiest first: quests in the world, vendors, dungeons from the lowest to the highest, crafted or auction house, long quest lines, rare world drops, the dungeon currency vendor, reputations, PvP vendor, PvP ranks. A run gives its pieces for free, so buying comes after the dungeons.
+- The list opens on the spec of your talents and follows a dual spec switch. Pick another spec to plan its gear: the pick holds until your talents change spec.
 - **Best** aims for the strongest piece of each slot. **Fast** aims for the easiest good one.
 - When the piece to aim for is a long haul (a reputation, Tier 0.5, a PvP rank), the list adds an easier piece to wear meanwhile.
 - Hover a row: the game's tooltip, the source, and the other pieces of that slot, best first.
@@ -18,11 +20,12 @@ The first version covers the **Horde Shaman**: Restoration, Enhancement and Elem
 - Click a row to tick it yourself (a piece on an alt or in the mail). Shift-click links it in chat.
 - A piece that needs a profession to be worn is only shown to those who already wear it.
 
-The Raid list holds one row for now: the access to Onyxia's Lair. No raid loot table is published before the raids open on 9 December 2026.
+The Raid list holds one row for now: the access to Onyxia's Lair. The raids opened on 9 December 2026; their loot is not listed yet.
 
 ## Commands
 
 - `/gearpath` (or `/gpath`), or a click on the minimap icon: open or close the list.
+- `/gearpath next`: say the next step and its pieces in chat.
 - `/gearpath minimap`: hide the minimap icon or bring it back.
 - `/gearpath debug`: save a snapshot for bug reports.
 
@@ -47,7 +50,7 @@ The date the lists were last checked shows at the bottom of the window.
 1. Type `/gearpath debug`, then `/reload`.
 2. Attach `WTF/Account/<account>/SavedVariables/GearPath.lua` to your issue.
 
-The snapshot holds your class, level, the list pieces you own and where they were found, and which game functions exist. Nothing else.
+The snapshot holds your class, level, talent points per tree, the list pieces you own and where they were found, and which game functions exist. Nothing else.
 
 ## Adding a class
 

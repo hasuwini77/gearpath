@@ -15,6 +15,10 @@ local HEADER_HEIGHT, ROW_HEIGHT = 24, 36
 local LIST_CAP = 396                         -- the list scrolls past this height
 local FOOTER = 26
 local ICON, CHECK = 26, 16
+local PIECE_GAP = 6
+local NEXT_PAD = 8
+local NEXT_HEIGHT = NEXT_PAD + 12 + 4 + 14 + 6 + ICON + NEXT_PAD    -- label, title, pieces
+local NEXT_SHORT = NEXT_PAD + 12 + 4 + 28 + NEXT_PAD                -- label, two lines of text
 local TEXT_LEFT = CHECK + 6 + ICON + 8
 local RIGHT_WIDTH = 64
 local WHEEL_STEP = 2
@@ -33,6 +37,7 @@ local RED = { 1, 0.4, 0.35 }
 local frame
 local rows, headers = {}, {}
 local specButtons, listButtons, modeButtons = {}, {}, {}
+local pieces = {}
 local offset, shownKey = 0, nil
 local lineCount, renderPending = 0, false
 
@@ -133,6 +138,18 @@ local function RowTooltip(row)
     GameTooltip:Show()
 end
 
+local function RowClick(self)
+    local step = self.step
+    if not step then return end
+    HideTooltip()
+    if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+        LinkInChat(step.item[1])
+    else
+        ns.Owned.Toggle(step.item[1])
+        ns.Refresh()
+    end
+end
+
 local function NewRow()
     local row = CreateFrame("Button", nil, frame)
     row:SetSize(INNER, ROW_HEIGHT)
@@ -171,18 +188,25 @@ local function NewRow()
 
     row:SetScript("OnEnter", RowTooltip)
     row:SetScript("OnLeave", HideTooltip)
-    row:SetScript("OnClick", function(self)
-        local step = self.step
-        if not step then return end
-        HideTooltip()
-        if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
-            LinkInChat(step.item[1])
-        else
-            ns.Owned.Toggle(step.item[1])
-            ns.Refresh()
-        end
-    end)
+    row:SetScript("OnClick", RowClick)
     return row
+end
+
+-- A piece of the next step: its icon, with the row's tooltip and clicks.
+local function NewPiece()
+    local piece = CreateFrame("Button", nil, frame.next)
+    piece:SetSize(ICON, ICON)
+    piece.piece = true
+    piece.icon = piece:CreateTexture(nil, "ARTWORK")
+    piece.icon:SetAllPoints(piece)
+    piece.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    piece.hover = piece:CreateTexture(nil, "HIGHLIGHT")
+    piece.hover:SetAllPoints(piece)
+    piece.hover:SetColorTexture(1, 1, 1, 0.18)
+    piece:SetScript("OnEnter", RowTooltip)
+    piece:SetScript("OnLeave", HideTooltip)
+    piece:SetScript("OnClick", RowClick)
+    return piece
 end
 
 local function NewHeader()
@@ -303,6 +327,34 @@ local function Build()
     frame.notes:SetWordWrap(true)
     frame.notes:SetTextColor(GREY[1], GREY[2], GREY[3])
 
+    -- The next step: what to do now, and the pieces it gives.
+    local nextUp = CreateFrame("Frame", nil, frame)
+    frame.next = nextUp
+    nextUp:SetWidth(INNER)
+    nextUp.fill = nextUp:CreateTexture(nil, "BACKGROUND")
+    nextUp.fill:SetAllPoints(nextUp)
+    nextUp.fill:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+    nextUp.edge = nextUp:CreateTexture(nil, "BORDER")
+    nextUp.edge:SetPoint("TOPLEFT", nextUp, "TOPLEFT", 0, 0)
+    nextUp.edge:SetPoint("BOTTOMLEFT", nextUp, "BOTTOMLEFT", 0, 0)
+    nextUp.edge:SetWidth(2)
+    nextUp.edge:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+    nextUp.label = nextUp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    nextUp.label:SetPoint("TOPLEFT", nextUp, "TOPLEFT", NEXT_PAD + 2, -NEXT_PAD)
+    nextUp.label:SetJustifyH("LEFT")
+    nextUp.label:SetTextColor(GREY[1], GREY[2], GREY[3])
+    nextUp.label:SetText(L.NEXT)
+    nextUp.count = nextUp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    nextUp.count:SetPoint("TOPRIGHT", nextUp, "TOPRIGHT", -NEXT_PAD, -NEXT_PAD)
+    nextUp.count:SetJustifyH("RIGHT")
+    nextUp.count:SetTextColor(GREY[1], GREY[2], GREY[3])
+    nextUp.title = nextUp:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    nextUp.title:SetPoint("TOPLEFT", nextUp, "TOPLEFT", NEXT_PAD + 2, -(NEXT_PAD + 16))
+    nextUp.title:SetWidth(INNER - 2 * NEXT_PAD - 2)
+    nextUp.title:SetJustifyH("LEFT")
+    nextUp.title:SetJustifyV("TOP")
+    nextUp:Hide()
+
     frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.empty:SetWidth(INNER)
     frame.empty:SetJustifyH("LEFT")
@@ -356,13 +408,53 @@ local function Lines(plan)
 end
 
 -- The furthest the list may scroll: the last page is a full one.
-local function MaxOffset(lines)
+local function MaxOffset(lines, cap)
     local height = 0
     for index = #lines, 1, -1 do
         height = height + lines[index].height
-        if height > LIST_CAP then return index end
+        if height > cap then return index end
     end
     return 0
+end
+
+-- Draws the next step at y and returns its height; 0 when the list is done.
+local function DrawNext(plan, y)
+    local block = frame.next
+    for _, piece in ipairs(pieces) do piece:Hide() end
+    local nextUp = ns.Route.Next(plan)
+    if not nextUp then
+        block:Hide()
+        return 0
+    end
+    block:ClearAllPoints()
+    block:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    local height
+    if #nextUp.steps == 0 then
+        -- Everything left asks for more levels.
+        block.title:SetWordWrap(true)
+        block.title:SetText(L.NEXT_LEVEL:format(nextUp.level, nextUp.group.title))
+        block.count:SetText("")
+        height = NEXT_SHORT
+    else
+        block.title:SetWordWrap(false)
+        block.title:SetText(ns.NextTitle(nextUp))
+        block.count:SetText(L.NEXT_COUNT:format(#nextUp.steps))
+        local fit = math.floor((INNER - 2 * NEXT_PAD - 2 + PIECE_GAP) / (ICON + PIECE_GAP))
+        for index = 1, math.min(#nextUp.steps, fit) do
+            pieces[index] = pieces[index] or NewPiece()
+            local piece = pieces[index]
+            piece.step = nextUp.steps[index]
+            piece.icon:SetTexture(ItemIcon(piece.step.item[1]))
+            piece:ClearAllPoints()
+            piece:SetPoint("TOPLEFT", block, "TOPLEFT",
+                NEXT_PAD + 2 + (index - 1) * (ICON + PIECE_GAP), -(NEXT_PAD + 36))
+            piece:Show()
+        end
+        height = NEXT_HEIGHT
+    end
+    block:SetHeight(height)
+    block:Show()
+    return height + 6
 end
 
 local function DrawHeader(header, group, level)
@@ -435,6 +527,7 @@ function UI.Render()
         frame.track:Hide()
         frame.bar:Hide()
         frame.notes:Hide()
+        frame.next:Hide()
         frame.footer:SetText("")
         frame.more:SetText("")
         frame.empty:ClearAllPoints()
@@ -488,17 +581,22 @@ function UI.Render()
         frame.notes:Hide()
     end
 
+    -- The next step takes its height from the list's, so the window keeps its size.
+    local nextHeight = DrawNext(plan, y)
+    y = y + nextHeight
+    local cap = LIST_CAP - nextHeight
+
     -- A change of spec, list or mode starts again from the top.
     local key = spec.key .. listKey .. mode
     if key ~= shownKey then shownKey, offset = key, 0 end
 
     local lines = Lines(plan)
     lineCount = #lines
-    offset = math.max(0, math.min(offset, MaxOffset(lines)))
+    offset = math.max(0, math.min(offset, MaxOffset(lines, cap)))
     local used, drawn, rowIndex, headerIndex = 0, 0, 0, 0
     for index = offset + 1, #lines do
         local line = lines[index]
-        if used + line.height > LIST_CAP then break end
+        if used + line.height > cap then break end
         local widget
         if line.group then
             headerIndex = headerIndex + 1
@@ -583,5 +681,6 @@ function UI.State()
         offset = offset,
         rows = #rows,
         headers = #headers,
+        next = frame ~= nil and frame.next:IsShown() and frame.next.title:GetText() or nil,
     }
 end

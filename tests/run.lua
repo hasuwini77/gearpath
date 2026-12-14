@@ -532,6 +532,48 @@ test("a piece above the character's level is marked", function()
     check(not StepOf(plan, "OFFHAND").locked, "wearable at 60")
 end)
 
+test("the next step is the easiest source with a piece to go and get", function()
+    local ns = Load()
+    local spec = Spec(ns, "restoration")
+    local plan = ns.Route.Build(spec, "preraid", "best", Never, 60)
+    local nextUp = ns.Route.Next(plan)
+    eq(nextUp.group, plan.groups[1], "the first group, at level 60 with nothing owned")
+    eq(#nextUp.steps, plan.groups[1].todo, "all its pieces")
+    -- Owning the pieces of the first group moves on to the second.
+    local owned = {}
+    for _, step in ipairs(plan.groups[1].steps) do owned[#owned + 1] = step.item[1] end
+    local later = ns.Route.Build(spec, "preraid", "best", Having(unpack(owned)), 60)
+    local after = ns.Route.Next(later)
+    check(after.group.key ~= plan.groups[1].key, "the next group once the first is done: " .. after.group.key)
+    check(after.group.todo > 0, "which has something left")
+    for _, step in ipairs(after.steps) do check(not step.done, "only pieces still to get") end
+    -- A dungeon above the character's level is passed over.
+    for _, level in ipairs({ 40, 50, 56 }) do
+        local low = ns.Route.Next(ns.Route.Build(spec, "preraid", "best", Never, level))
+        check(not low.group.level or low.group.level <= level, "no closed dungeon at " .. level)
+        for _, step in ipairs(low.steps) do
+            check(not step.locked, "no piece above level " .. level)
+        end
+    end
+    -- Everything owned: nothing next.
+    local all = ns.Route.Build(spec, "preraid", "best", function() return true end, 60)
+    eq(ns.Route.Next(all), nil, "a finished list has no next step")
+end)
+
+test("when all that is left asks for more levels, the next step says which", function()
+    local ns = Load()
+    local group = { key = "zone:STRAT", title = "Stratholme", level = 58, todo = 1, steps = {
+        { item = { 1, "A", lvl = 57 }, done = false, locked = false },
+    } }
+    local other = { key = "zone:BRD", title = "Blackrock Depths", level = 52, todo = 1, steps = {
+        { item = { 2, "B", lvl = 55 }, done = false, locked = true },
+    } }
+    local nextUp = ns.Route.Next({ level = 50, groups = { group, other } })
+    eq(#nextUp.steps, 0, "no piece to get now")
+    eq(nextUp.group, other, "the group that opens first")
+    eq(nextUp.level, 55, "at the level of its piece")
+end)
+
 test("the PvP list goes blue with honor, then epic by rank", function()
     local ns = Load()
     local spec = Spec(ns, "restoration")
@@ -631,11 +673,12 @@ test("a new piece is announced once, not what was there at first login", functio
     world.bags[0][1] = 13969
     ns.Fire("BAG_UPDATE_DELAYED")
     RunTimers()
-    eq(#chat, first + 1, "one line for the new piece")
-    check(chat[#chat]:match("Loomguard Armbraces"), "it names the piece: " .. tostring(chat[#chat]))
+    eq(#chat, first + 2, "one line for the new piece, one for what comes next")
+    check(chat[first + 1]:match("Loomguard Armbraces"), "it names the piece: " .. tostring(chat[first + 1]))
+    check(chat[first + 2]:match("Next: .+ %(%d+ to get%)"), "then the next step: " .. tostring(chat[first + 2]))
     ns.Fire("BAG_UPDATE_DELAYED")
     RunTimers()
-    eq(#chat, first + 1, "not said twice")
+    eq(#chat, first + 2, "not said twice")
 end)
 
 test("what the bank already held is not announced as new", function()
@@ -769,7 +812,16 @@ end
 local function Rows()
     local out = {}
     for _, frame in ipairs(frames) do
-        if rawget(frame, "step") and frame.shown then out[#out + 1] = frame end
+        if rawget(frame, "step") and frame.shown and not rawget(frame, "piece") then out[#out + 1] = frame end
+    end
+    return out
+end
+
+-- The icons of the next step.
+local function Pieces()
+    local out = {}
+    for _, frame in ipairs(frames) do
+        if rawget(frame, "piece") and frame.shown then out[#out + 1] = frame end
     end
     return out
 end
@@ -815,6 +867,94 @@ test("the window shows names, sources, counts and the date", function()
     check(text:match("Artisanat ou hôtel des ventes"), "a group title")
     check(text:match("Listes vérifiées le 2026%-11%-28"), "the date of the lists")
     check(text:match("obtenu"), "the owned mark")
+end)
+
+test("the window opens on the next step and its pieces", function()
+    local ns = Load({ locale = "frFR" })
+    GearPathCharDB = { spec = "restoration", list = "preraid", mode = "best" }
+    Slash("")
+    local plan = ns.Route.Build(Spec(ns, "restoration"), "preraid", "best", ns.Owned.Has, 60)
+    local nextUp = ns.Route.Next(plan)
+    local text = Texts()
+    check(text:match("Prochaine étape"), "the label")
+    check(text:find(ns.NextTitle(nextUp), 1, true), "what to do: " .. ns.NextTitle(nextUp))
+    check(text:match(#nextUp.steps .. " à prendre"), "how many pieces")
+    eq(#Pieces(), #nextUp.steps, "one icon per piece")
+    eq(Pieces()[1].step.item[1], nextUp.steps[1].item[1], "the first piece first")
+    eq(ns.UI.State().next, ns.NextTitle(nextUp), "the snapshot has it")
+    -- The icon has the row's tooltip and click.
+    local piece = Pieces()[1]
+    piece.scripts.OnEnter(piece)
+    check(table.concat(GameTooltip.lines, "\n"):find("item " .. piece.step.item[1], 1, true), "the item's tooltip")
+    local id = piece.step.item[1]
+    piece.scripts.OnClick(piece)
+    eq(ns.Owned.Where(id), "ticked", "a click ticks the piece")
+    check(Pieces()[1] == nil or Pieces()[1].step.item[1] ~= id, "and it leaves the next step")
+    -- A dungeon reads as an order.
+    local dungeon = { group = { key = "zone:STRAT", title = "Stratholme" }, steps = {} }
+    eq(ns.NextTitle(dungeon), "Fais Stratholme", "a dungeon to run")
+    -- A finished list has no next step.
+    GearPathCharDB.ticks = setmetatable({}, { __index = function() return true end })
+    ns.UI.Render()
+    eq(#Pieces(), 0, "no icon when all is done")
+    check(not Texts():match("Prochaine étape"), "nor the block")
+    eq(ns.UI.State().next, nil, "nor in the snapshot")
+    eq(#GearPathDB.log, 0, "nothing logged: " .. tostring(GearPathDB.log[1]))
+end)
+
+test("a character too low for what is left is told the level to reach", function()
+    local ns = Load({ level = 20 })
+    GearPathCharDB = { spec = "restoration", list = "preraid", mode = "best" }
+    -- Everything without a required level is owned: only locked pieces are left.
+    local owned = {}
+    for _, slot in ipairs(Spec(ns, "restoration").lists.preraid.slots) do
+        for _, item in ipairs(slot) do
+            if not item.lvl or item.lvl <= 20 then owned[item[1]] = true end
+        end
+    end
+    GearPathCharDB.ticks = owned
+    Slash("")
+    local plan = ns.Route.Build(Spec(ns, "restoration"), "preraid", "best", ns.Owned.Has, 20)
+    local nextUp = ns.Route.Next(plan)
+    if nextUp and #nextUp.steps == 0 then
+        check(Texts():match("Reach level " .. nextUp.level), "the level to reach")
+        eq(#Pieces(), 0, "no icon")
+    else
+        check(plan.done == plan.total or #nextUp.steps > 0, "or there is still something to get")
+    end
+    eq(#GearPathDB.log, 0, "nothing logged: " .. tostring(GearPathDB.log[1]))
+end)
+
+test("a dual spec switch redraws the next step", function()
+    local ns = Load({ talents = { 0, 5, 31 } })
+    Slash("")
+    check(ns.UI.State().next ~= nil, "a next step for the first spec")
+    world.talents = { 5, 31, 0 }
+    ns.Fire("ACTIVE_TALENT_GROUP_CHANGED")
+    RunTimers()
+    local plan = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "best", ns.Owned.Has, 60)
+    eq(ns.UI.State().next, ns.NextTitle(ns.Route.Next(plan)), "the next step of the new spec")
+end)
+
+test("/gearpath next says the next step and its pieces in chat", function()
+    local ns = Load()
+    GearPathCharDB = { spec = "restoration", list = "preraid", mode = "best" }
+    local plan = ns.Route.Build(Spec(ns, "restoration"), "preraid", "best", ns.Owned.Has, 60)
+    local nextUp = ns.Route.Next(plan)
+    world.known[nextUp.steps[1].item[1]] = { "Known Piece", 3 }
+    local before = #chat
+    Slash("next")
+    eq(#chat, before + 1 + #nextUp.steps, "one line, then one per piece")
+    check(chat[before + 1]:find(ns.NextTitle(nextUp), 1, true), "what to do")
+    check(chat[before + 2]:match("|Hitem:" .. nextUp.steps[1].item[1]), "a link for a piece the client knows")
+    check(not ns.UI.IsShown(), "the window stays closed")
+    GearPathCharDB.ticks = setmetatable({}, { __index = function() return true end })
+    Slash("next")
+    check(chat[#chat]:match("Everything on this list is yours"), "a finished list says so")
+    ns = Load({ class = "WARRIOR" })
+    Slash("next")
+    check(chat[#chat]:match("No list for your class yet"), "a class without a list says so")
+    eq(#GearPathDB.log, 0, "nothing logged")
 end)
 
 test("a long list scrolls with the wheel and says what is below", function()
@@ -948,7 +1088,7 @@ test("the commands: open, close, minimap, debug, help", function()
     eq(debug.api["GetContainerItemID"], false, "the API that does not")
     local lines = #chat
     Slash("what")
-    eq(#chat, lines + 3, "help is three lines")
+    eq(#chat, lines + 4, "help is four lines")
     GearPath_OnAddonCompartmentClick()
     check(ns.UI.IsShown(), "the addon menu opens it too")
 end)

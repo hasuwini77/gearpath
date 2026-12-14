@@ -56,10 +56,10 @@ local function AddStep(groups, byKey, step)
 end
 
 -- has(id) says whether the character holds an item; level is the character's.
--- Returns { groups, total, done, notes }.
+-- Returns { groups, total, done, notes, level }.
 function Route.Build(spec, listKey, mode, has, level)
     local list = spec and spec.lists[listKey]
-    local plan = { groups = {}, total = 0, done = 0, notes = list and list.notes or nil }
+    local plan = { groups = {}, total = 0, done = 0, notes = list and list.notes or nil, level = level }
     if not list then return plan end
     local byKey = {}
     for order, slot in ipairs(list.slots) do
@@ -110,6 +110,33 @@ function Route.Build(spec, listKey, mode, has, level)
         return a.key < b.key
     end)
     return plan
+end
+
+-- What to do now: the easiest group that still gives a piece the character
+-- can go and get at its level, with those pieces. When all that is left asks
+-- for more levels: the first such group, no piece, and the level to reach.
+-- nil when the list is finished.
+function Route.Next(plan)
+    local waiting
+    for _, group in ipairs(plan.groups) do
+        local closed = plan.level and group.level and plan.level < group.level
+        local steps, needs = {}, nil
+        for _, step in ipairs(group.steps) do
+            if not step.done then
+                if closed or step.locked then
+                    local level = math.max(closed and group.level or 0, step.locked and step.item.lvl or 0)
+                    if not needs or level < needs then needs = level end
+                else
+                    steps[#steps + 1] = step
+                end
+            end
+        end
+        if #steps > 0 then return { group = group, steps = steps } end
+        if needs and (not waiting or needs < waiting.level) then
+            waiting = { group = group, steps = {}, level = needs }
+        end
+    end
+    return waiting
 end
 
 -- Done and total of every list of a spec, for the tabs.

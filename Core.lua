@@ -245,8 +245,12 @@ local function Announce()
                     -- What was there at the first login is not news, nor is
                     -- what the bank held before it was first opened.
                     if not first and where ~= "bank" then
-                        local plan = ns.Route.Build(spec, listKey, mode, ns.Owned.Has)
+                        local plan = ns.Route.Build(spec, listKey, mode, ns.Owned.Has, ns.PlayerLevel())
                         ns.Print(L.GOT:format(ns.ItemName(item), L["LIST_" .. listKey], plan.done, plan.total))
+                        local nextUp = ns.Route.Next(plan)
+                        if nextUp and #nextUp.steps > 0 then
+                            ns.Print(L.NEXT_CHAT:format(ns.NextTitle(nextUp), #nextUp.steps))
+                        end
                     end
                 end
             end
@@ -277,6 +281,30 @@ function ns.ItemName(item)
     local name = ns.Try(C_Item and C_Item.GetItemInfo, item[1]) or ns.Try(GetItemInfo, item[1])
     if type(name) == "string" and not ns.Secret(name) and name ~= "" then return name end
     return item[2]
+end
+
+-- What the next step asks for, in a few words: "Run Stratholme" for a
+-- dungeon, the name of the group for the rest.
+function ns.NextTitle(nextUp)
+    local group = nextUp.group
+    if group.key:find("^zone:") then return L.NEXT_RUN:format(group.title) end
+    return group.title
+end
+
+-- The next step in chat: what to do, then the pieces it gives.
+local function SayNext()
+    local _, spec, listKey, mode = ns.Choice()
+    if not spec then return ns.Print(L.NO_CLASS) end
+    local plan = ns.Route.Build(spec, listKey, mode, ns.Owned.Has, ns.PlayerLevel())
+    local nextUp = ns.Route.Next(plan)
+    if not nextUp then return ns.Print(plan.total > 0 and L.ALL_DONE or L.EMPTY_LIST) end
+    if #nextUp.steps == 0 then return ns.Print(L.NEXT_LEVEL:format(nextUp.level, nextUp.group.title)) end
+    ns.Print(L.NEXT_CHAT:format(ns.NextTitle(nextUp), #nextUp.steps))
+    for _, step in ipairs(nextUp.steps) do
+        local _, link = ns.Try(C_Item and C_Item.GetItemInfo, step.item[1])
+        if type(link) ~= "string" or ns.Secret(link) then link = ns.ItemName(step.item) end
+        ns.Print(L.NEXT_PIECE:format(L["SLOT_" .. step.slot], link, ns.Data.SourceText(step.item)))
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -340,7 +368,13 @@ local function Snapshot()
             for _, group in ipairs(plan.groups) do
                 groups[#groups + 1] = ("%s: %d steps, %d to do"):format(group.key, #group.steps, group.todo)
             end
-            snapshot.lists[listKey] = { done = plan.done, total = plan.total, groups = groups }
+            local nextUp = ns.Route.Next(plan)
+            snapshot.lists[listKey] = {
+                done = plan.done,
+                total = plan.total,
+                groups = groups,
+                next = nextUp and ("%s: %d steps"):format(nextUp.group.key, #nextUp.steps) or nil,
+            }
         end
     end
     -- The bag numbering of this client, to check the bank scan against.
@@ -377,6 +411,7 @@ local function Slash(message)
         ns.Print(L.HELP_1)
         ns.Print(L.HELP_2)
         ns.Print(L.HELP_3)
+        ns.Print(L.HELP_4)
     end
 end
 

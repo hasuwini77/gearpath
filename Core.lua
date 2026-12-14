@@ -70,18 +70,90 @@ function ns.Class()
     return ns.Data.Class(ClassToken())
 end
 
--- The talent tree with the most points, when the client tells. The points
--- are the third value on the old clients and the fifth on the newer ones.
-local function TalentSpec(class)
-    local best, bestPoints
+local function Number(value)
+    return type(value) == "number" and not ns.Secret(value) and value or nil
+end
+
+-- Points per talent tab, the way the older clients tell: the third value of
+-- GetTalentTabInfo there, the fifth on the newer ones.
+local function TabPoints(class)
+    local points, any = {}, false
     for _, spec in ipairs(class.specs) do
         local _, _, third, _, fifth = ns.Try(GetTalentTabInfo, spec.tab)
-        local points = type(third) == "number" and third or type(fifth) == "number" and fifth or nil
-        if points and not ns.Secret(points) and points > 0 and (not bestPoints or points > bestPoints) then
-            best, bestPoints = spec.key, points
+        local value = Number(third) or Number(fifth)
+        if value then
+            points[spec.tab] = value
+            any = any or value > 0
         end
     end
-    return best
+    return any and points or nil
+end
+
+-- The nodes of the first trait tree that has some: { x, rank } each.
+local function TraitNodes(config, trees)
+    for _, tree in ipairs(trees) do
+        local nodes = {}
+        local ids = ns.Try(C_Traits.GetTreeNodes, tree)
+        for _, id in ipairs(type(ids) == "table" and ids or {}) do
+            local node = ns.Try(C_Traits.GetNodeInfo, config, id)
+            local x = type(node) == "table" and Number(node.posX)
+            if x then
+                nodes[#nodes + 1] = { x = x, rank = Number(node.ranksPurchased) or Number(node.currentRank) or 0 }
+            end
+        end
+        if #nodes > 0 then return nodes end
+    end
+    return nil
+end
+
+-- Forever's talents are a trait tree: the three talent tabs of the class sit
+-- side by side in it. The ranks bought are summed per third of its width.
+local function TraitPoints()
+    if type(C_Traits) ~= "table" then return nil end
+    local config = Number(ns.Try(C_ClassTalents and C_ClassTalents.GetActiveConfigID))
+    if not config then return nil end
+    local info = ns.Try(C_Traits.GetConfigInfo, config)
+    local trees = type(info) == "table" and info.treeIDs
+    local nodes = type(trees) == "table" and TraitNodes(config, trees)
+    if not nodes then return nil end
+    local left, right = nodes[1].x, nodes[1].x
+    for _, node in ipairs(nodes) do
+        if node.x < left then left = node.x end
+        if node.x > right then right = node.x end
+    end
+    if right <= left then return nil end
+    local points, any = { 0, 0, 0 }, false
+    for _, node in ipairs(nodes) do
+        if node.rank > 0 then
+            local tab = math.min(3, math.floor((node.x - left) / (right - left) * 3) + 1)
+            points[tab] = points[tab] + node.rank
+            any = true
+        end
+    end
+    return any and points or nil
+end
+
+-- What the talents say: { spec = key or nil, source = "tabs" | "traits" | nil,
+-- points = per tab }. Read once, then kept until the talents change.
+local talents
+
+function ns.Talents()
+    if talents then return talents end
+    local class = ns.Class()
+    if not class then return {} end
+    local points, source = TabPoints(class), "tabs"
+    if not points then points, source = TraitPoints(), "traits" end
+    talents = { points = points, source = points and source or nil }
+    local most
+    for _, spec in ipairs(class.specs) do
+        local value = points and points[spec.tab]
+        if value and value > 0 and (not most or value > most) then talents.spec, most = spec.key, value end
+    end
+    return talents
+end
+
+function ns.ForgetTalents()
+    talents = nil
 end
 
 ---------------------------------------------------------------------------
@@ -106,9 +178,15 @@ function ns.Choice()
     local class = ns.Class()
     local char = type(GearPathCharDB) == "table" and GearPathCharDB or {}
     if not class then return nil end
+    local fromTalents = ns.Talents().spec
+    -- A spec picked by hand (to plan another one) holds until the talents
+    -- change spec: a dual spec switch or a respec leads again.
+    if char.spec and char.specFrom and fromTalents and fromTalents ~= char.specFrom then
+        char.spec, char.specFrom = nil, nil
+    end
     local spec = ns.Data.Spec(class, char.spec)
     if not spec then
-        spec = ns.Data.Spec(class, TalentSpec(class)) or class.specs[1]
+        spec = ns.Data.Spec(class, fromTalents) or class.specs[1]
     end
     local list = spec.lists[char.list] and char.list or ns.Data.LISTS[1]
     local mode = char.mode == "fast" and "fast" or "best"
@@ -118,6 +196,9 @@ end
 function ns.Choose(field, value)
     if type(GearPathCharDB) ~= "table" then return end
     GearPathCharDB[field] = value
+    -- The talents' spec at the time of the pick: Choice lets go of the pick
+    -- when it changes.
+    if field == "spec" then GearPathCharDB.specFrom = ns.Talents().spec end
     ns.Refresh()
 end
 
@@ -206,6 +287,8 @@ function ns.Toggle()
     if ns.UI.IsShown() then
         ns.UI.Hide()
     else
+        -- Read again on opening: no talent event is counted on.
+        ns.ForgetTalents()
         ns.Owned.Scan()
         if Guarded("window", ns.UI.Show) then ns.Refresh() end
     end
@@ -234,6 +317,8 @@ local function Snapshot()
         spec = spec and spec.key or nil,
         list = list,
         mode = mode,
+        -- Which talent events this client fired since login.
+        talentEvents = ns.talentEvents,
         api = {},
         lists = {},
     }
@@ -242,6 +327,8 @@ local function Snapshot()
         "GetContainerNumSlots", "GetContainerItemID", "C_Item.GetItemInfo", "GetItemInfo",
         "C_Item.GetItemIconByID", "GetItemIcon", "C_Item.RequestLoadItemDataByID", "GetTalentTabInfo",
         "ChatEdit_InsertLink", "ChatFrameUtil.InsertLink", "issecretvalue", "BackdropTemplateMixin",
+        "C_ClassTalents.GetActiveConfigID", "C_Traits.GetConfigInfo", "C_Traits.GetTreeNodes",
+        "C_Traits.GetNodeInfo",
     }) do
         snapshot.api[path] = Exists(path)
     end
@@ -262,6 +349,9 @@ local function Snapshot()
         for name, index in pairs(Enum.BagIndex) do snapshot.bagIndex[name] = index end
     end
     snapshot.bagSlots = { NUM_BAG_SLOTS, NUM_BANKBAGSLOTS }
+    -- How the talents were read just now, and the points per tab.
+    ns.ForgetTalents()
+    snapshot.talents = ns.Talents()
     snapshot.window = ns.UI.State()
     snapshot.minimap = ns.MinimapButton.State()
     GearPathDB.debug = snapshot
@@ -276,6 +366,10 @@ local function Slash(message)
         db.hide = not db.hide or nil
         ns.MinimapButton.Refresh()
         ns.Print(db.hide and L.MINIMAP_OFF or L.MINIMAP_ON)
+    elseif command == "next" then
+        ns.ForgetTalents()
+        ns.Owned.Scan()
+        Guarded("next", SayNext)
     elseif command == "debug" then
         ns.Owned.Scan()
         if Guarded("debug", Snapshot) then ns.Print(L.DEBUG_DONE) end
@@ -304,6 +398,23 @@ local function ScanBank()
     QueueScan()
 end
 
+-- The talents changed: a point spent, a respec or a dual spec switch. Which
+-- of these events a client fires is not known ahead: each is counted.
+ns.talentEvents = {}
+local talentsPending = false
+
+local function TalentsChanged(event)
+    ns.talentEvents[event] = (ns.talentEvents[event] or 0) + 1
+    ns.ForgetTalents()
+    if talentsPending then return end
+    talentsPending = true
+    After(RESCAN_DELAY, function()
+        talentsPending = false
+        ns.ForgetTalents()
+        ns.Refresh()
+    end)
+end
+
 local handlers = {
     PLAYER_LOGIN = function()
         InitDB()
@@ -330,6 +441,11 @@ local handlers = {
         if ns.UI.IsShown() then ns.UI.QueueRender() end
     end,
 }
+
+for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
+    "TRAIT_CONFIG_UPDATED" }) do
+    handlers[event] = function() TalentsChanged(event) end
+end
 
 for event in pairs(handlers) do
     -- An event this client does not know throws: the others still register.

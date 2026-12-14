@@ -135,9 +135,24 @@ local function NewGame(options)
     }
     _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
     _G.C_AddOns = { GetAddOnMetadata = function() return options.version or "0.1.0" end }
+    world.talents, world.traits = options.talents, options.traits
     _G.GetTalentTabInfo = options.talents and function(tab)
-        return "Tree", "icon", options.talents[tab] or 0
+        return "Tree", "icon", world.talents[tab] or 0
     end or nil
+    -- Trait trees, as Forever has them: options.traits = { { x, ranks bought }, ... }.
+    _G.C_ClassTalents = options.traits and { GetActiveConfigID = function() return 7 end } or nil
+    _G.C_Traits = options.traits and {
+        GetConfigInfo = function(config) return config == 7 and { treeIDs = { 900 } } or nil end,
+        GetTreeNodes = function(tree)
+            local ids = {}
+            if tree == 900 then for index in ipairs(world.traits) do ids[index] = index end end
+            return ids
+        end,
+        GetNodeInfo = function(_, id)
+            local node = world.traits[id]
+            return node and { posX = node[1], ranksPurchased = node[2], maxRanks = 5 } or nil
+        end,
+    } or nil
     _G.ChatEdit_InsertLink = function(link) world.linked = link; return true end
     _G.issecretvalue = nil
 end
@@ -667,6 +682,62 @@ test("the spec comes from the talents, then from the player's pick", function()
     _, spec, list = ns.Choice()
     eq(spec.key, "enhancement", "a spec that no longer exists falls back")
     eq(list, "preraid", "a list that no longer exists falls back")
+end)
+
+test("Forever's trait tree gives the spec when the talent tabs say nothing", function()
+    -- Three tabs side by side: x 0-200, 300-500, 600-800. Most ranks on the right.
+    local traits = { { 0, 5 }, { 200, 0 }, { 300, 3 }, { 500, 2 }, { 600, 5 }, { 700, 5 }, { 800, 5 } }
+    local ns = Load({ traits = traits })
+    local _, spec = ns.Choice()
+    eq(spec.key, "restoration", "the third with the most ranks")
+    eq(ns.Talents().source, "traits", "read from the trait tree")
+    eq(ns.Talents().points[3], 15, "ranks of the third tab")
+    eq(ns.Talents().points[1], 5, "ranks of the first tab")
+    -- Tabs that answer with zeros (a stub) do not hide the trait tree.
+    ns = Load({ traits = traits, talents = { 0, 0, 0 } })
+    eq(select(2, ns.Choice()).key, "restoration", "zeros from the tabs: the trait tree is read")
+    -- Tabs with points win: they are the direct answer.
+    ns = Load({ traits = traits, talents = { 31, 0, 0 } })
+    eq(select(2, ns.Choice()).key, "elemental", "the tabs first")
+    eq(ns.Talents().source, "tabs", "and the source says so")
+    -- A tree without ranks, or one that throws, gives no spec.
+    ns = Load({ traits = { { 0, 0 }, { 800, 0 } } })
+    eq(ns.Talents().spec, nil, "no rank: no spec")
+    ns = Load({ traits = traits })
+    C_Traits.GetNodeInfo = function() error("no") end
+    ns.ForgetTalents()
+    eq(ns.Talents().spec, nil, "a throwing API: no spec")
+    eq(select(2, ns.Choice()).key, "elemental", "and the first spec of the class")
+    Slash("debug")
+    eq(GearPathDB.debug.api["C_Traits.GetNodeInfo"], true, "the snapshot says the trait API exists")
+    eq(#GearPathDB.log, 0, "nothing logged")
+end)
+
+test("a spec picked by hand holds until the talents change spec", function()
+    local ns = Load({ talents = { 0, 5, 31 } })
+    Slash("")
+    eq(select(2, ns.Choice()).key, "restoration", "the talents' spec first")
+    ns.Choose("spec", "elemental")
+    eq(select(2, ns.Choice()).key, "elemental", "the pick: planning another spec")
+    -- A point spent in the same spec changes nothing.
+    world.talents = { 0, 6, 31 }
+    ns.Fire("CHARACTER_POINTS_CHANGED")
+    RunTimers()
+    eq(select(2, ns.Choice()).key, "elemental", "the pick holds while the talents' spec is the same")
+    -- The dual spec switch: the talents lead again.
+    world.talents = { 5, 31, 0 }
+    ns.Fire("ACTIVE_TALENT_GROUP_CHANGED")
+    RunTimers()
+    eq(select(2, ns.Choice()).key, "enhancement", "the switch lets go of the pick")
+    eq(GearPathCharDB.spec, nil, "and forgets it")
+    Slash("debug")
+    eq(GearPathDB.debug.talentEvents.ACTIVE_TALENT_GROUP_CHANGED, 1, "the snapshot counts the talent events")
+    eq(GearPathDB.debug.talents.spec, "enhancement", "and gives the spec read")
+    -- Without an event, opening the window reads the talents again.
+    world.talents = { 0, 0, 40 }
+    Slash("")
+    Slash("")
+    eq(select(2, ns.Choice()).key, "restoration", "read again on opening")
 end)
 
 test("no talent API: the first spec of the class", function()

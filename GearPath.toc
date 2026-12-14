@@ -12,6 +12,7 @@
 ## AddonCompartmentFunc: GearPath_OnAddonCompartmentClick
 ## X-License: MIT
 ## X-Website: https://github.com/hasuwini77/gearpath
+## X-Curse-Project-ID: 1875832
 
 Locales.lua
 Data.lua

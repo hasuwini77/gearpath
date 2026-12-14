@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Next step** at the top of the window: the one thing to do now ("Run Dire Maul") and the pieces it gives, as icons to hover. It is the easiest source that still has a piece you can wear at your level. A character too low for what is left is told the level to reach.
+- `/gearpath next` says the next step and its pieces in chat. A piece you just obtained is followed by the next step.
+- Dungeons now come before crafted and auction house pieces: a run gives its pieces for free. **Fast** picks a dungeon drop before a crafted piece of the same slot.
+- The spec is also read from Forever's talent tree, and follows a dual spec switch or a respec. A spec picked by hand holds until the talents change spec.
+- The Raid note no longer says the raids are about to open. Their loot is still not listed.
+- `/gearpath debug` also records how the talents were read.
+
 ## 0.1.0 (2026-11-28)
 
 First version. Not tested in the game yet.

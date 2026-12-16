@@ -351,7 +351,8 @@ end)
 test("a two-hand weapon takes the place of the main hand and the off hand", function()
     local ns = Load()
     local spec = Own(
-        { slot = "MAINHAND", { 1, "Mace", src = { "dungeon", "SCHOLO", "x" } } },
+        { slot = "MAINHAND", { 1, "Mace", src = { "dungeon", "SCHOLO", "x" } },
+            { 5, "Old mace", src = { "dungeon", "SCHOLO", "x" } } },
         { slot = "OFFHAND", { 2, "Shield", src = { "dungeon", "SCHOLO", "x" } } },
         { slot = "TWOHAND", { 3, "Great staff", src = { "dungeon", "SCHOLO", "x" } },
             { 4, "Staff", src = { "dungeon", "SCHOLO", "x" } } })
@@ -367,7 +368,10 @@ test("a two-hand weapon takes the place of the main hand and the off hand", func
     plan = Plan(3)
     eq(plan.done, 1, "done with the best one")
     plan = Plan(4, 2)
-    eq(plan.total, 2, "a shield held: the pair")
+    eq(plan.total, 2, "a better shield held: the pair")
+    plan = Plan(5, 3)
+    eq(plan.done, 1, "the best staff wins over an old mace")
+    eq(plan.total, 1, "and fills the weapons")
     -- A list with one side only shows it.
     plan = ns.Route.Build(Own({ slot = "TWOHAND", { 3, "Staff", src = { "ah" } } }), "preraid", "best", Never, 60)
     eq(plan.total, 1, "a two-hand list")

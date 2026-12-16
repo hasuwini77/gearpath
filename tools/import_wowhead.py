@@ -212,6 +212,8 @@ def quoted(text):
 
 def piece(item_id, slot, grade, text):
     """The Lua line of a piece, or None when its stats are drawn at random."""
+    if grade not in GRADES:
+        raise Unreadable("unknown rank %r" % grade)
     facts = wowhead.facts(item_id)
     if not facts:
         raise Unreadable("no tooltip")
@@ -240,10 +242,14 @@ def piece(item_id, slot, grade, text):
 # ---------------------------------------------------------------------------
 
 def ladders(markup):
-    """{ list: { slot: [ [Lua line, ...], ... ] } }: two ladders for a pair of slots."""
-    lists, errors, skipped = {}, [], []
+    """{ list: { slot: [ [Lua line, ...], ... ] } }: two ladders for a pair of slots.
+
+    The rows of a pair go to one ladder and the other in turn, so the two best
+    pieces are the two aims. Two tables of one slot follow each other."""
+    lines_of, seen_in, errors, skipped = {}, {}, [], []
     for name, slot, table in tables(markup):
-        lines, seen = [], set()
+        lines = lines_of.setdefault(name, {}).setdefault(slot, [])
+        seen = seen_in.setdefault((name, slot), set())
         for grade, ids, text in table:
             for item_id in ids:
                 item_id = HORDE.get(item_id, item_id)
@@ -259,10 +265,13 @@ def ladders(markup):
                     lines.append(line)
                 else:
                     skipped.append(item_id)
-        split = [lines[0::2], lines[1::2]] if slot in PAIRS else [lines]
-        lists.setdefault(name, {})[slot] = [ladder for ladder in split if ladder]
     if errors:
         raise SystemExit("\n".join(errors))
+    lists = {}
+    for name, slots in lines_of.items():
+        for slot, lines in slots.items():
+            split = [lines[0::2], lines[1::2]] if slot in PAIRS else [lines]
+            lists.setdefault(name, {})[slot] = [ladder for ladder in split if ladder]
     return lists, skipped
 
 
@@ -298,7 +307,7 @@ def main():
     path = os.path.join(ROOT, "Data", name + ".lua")
     with open(path, encoding="utf-8") as handle:
         before = handle.read()
-    text, done = before, 0
+    text, done, missing = before, 0, 0
     for file in sorted(glob.glob(os.path.join(folder, "*.html"))):
         with open(file, encoding="utf-8", errors="replace") as handle:
             read = guide(handle.read())
@@ -309,7 +318,11 @@ def main():
         for list_name, slots in sorted(lists.items()):
             written = replace(text, spec, list_name, lua_list(list_name, slots, date))
             if written is None:
-                raise SystemExit("%s has no marks for %s %s" % (path, spec, list_name))
+                # The guide has a list the addon does not take from it yet.
+                print("NOT WRITTEN: %s %s is new in the guide. Put its two marks in %s, then run again."
+                      % (spec, list_name, os.path.relpath(path, ROOT)))
+                missing += 1
+                continue
             text = written
             done += 1
             print("%s %s, updated %s: %d slots, %d pieces" % (
@@ -321,10 +334,10 @@ def main():
         raise SystemExit("no guide of %s in %s" % (name, folder))
     if "--check" in sys.argv:
         print("up to date" if text == before else "the lists changed")
-        return 0 if text == before else 1
+        return 0 if text == before and not missing else 1
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
-    return 0
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

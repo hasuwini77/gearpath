@@ -42,11 +42,13 @@ local function Held(slot, has)
     return nil
 end
 
-local function HoldsOne(slots, names, has)
+-- The best rung held among the slots named, math.huge when none is.
+local function BestHeld(slots, names, has)
+    local best = math.huge
     for _, slot in ipairs(slots) do
-        if names[slot.slot] and Held(slot, has) then return true end
+        if names[slot.slot] then best = math.min(best, Held(slot, has) or math.huge) end
     end
-    return false
+    return best
 end
 
 local ONE_HAND = { MAINHAND = true, OFFHAND = true }
@@ -54,7 +56,8 @@ local TWO_HAND = { TWOHAND = true }
 
 -- The slots to fill. Nobody wears a two-hand weapon with a main hand and an
 -- off hand: a list that has both shows the two-hand one to who holds a
--- two-hand piece and no main hand or off hand piece, the pair to the others.
+-- two-hand piece ranked higher in its ladder than any main hand or off hand
+-- piece held, and the pair to the others.
 -- The second result is what was left out, for the tooltip.
 function Route.Slots(list, has)
     local pair, two
@@ -63,7 +66,7 @@ function Route.Slots(list, has)
         if slot.slot == "TWOHAND" then two = slot end
     end
     if not (pair and two) then return list.slots, nil end
-    local wantsTwo = HoldsOne(list.slots, TWO_HAND, has) and not HoldsOne(list.slots, ONE_HAND, has)
+    local wantsTwo = BestHeld(list.slots, TWO_HAND, has) < BestHeld(list.slots, ONE_HAND, has)
     local slots = {}
     for _, slot in ipairs(list.slots) do
         local leftOut = wantsTwo and ONE_HAND[slot.slot] or not wantsTwo and TWO_HAND[slot.slot]

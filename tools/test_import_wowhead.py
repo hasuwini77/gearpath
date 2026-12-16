@@ -90,6 +90,16 @@ class Import(unittest.TestCase):
         self.assertIn('src = { "ah", rare = true }', first[1])
         self.assertIn('src = { "quest", "A Horde Quest", "BRD" }', second[0])
 
+    def test_two_tables_of_one_slot_are_one_list(self):
+        lists, _ = self.read('[h3 toc="Idols"]x[/h3]' + table(("BiS", "[item=1]", "World Drop"))
+                             + '[h3 toc="Relics"]x[/h3]' + table(("BiS", "[item=1]", "World Drop"),
+                                                                 ("Good", "[item=5]", "World Drop")))
+        self.assertEqual([line.split('"')[1] for line in lists["preraid"]["RELIC"][0]], ["Helm of Tests", "Second Ring"])
+
+    def test_an_unknown_rank_is_named(self):
+        with self.assertRaisesRegex(SystemExit, "unknown rank 'Situational'"):
+            self.read('[h3 toc="Head"]x[/h3]' + table(("Situational", "[item=1]", "World Drop")))
+
     def test_horde_side_and_turn_ins(self):
         lists, _ = self.read('[h3 toc="Shoulders"]x[/h3]' + table(
             ("BiS", "[item=274222]", "PvP"), ("Great", "[item=1]", "T0.5 Questline"),

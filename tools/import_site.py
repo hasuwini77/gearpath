@@ -46,7 +46,7 @@ FACTIONS = {
     "Darkspear Raiders": "DARKSPEAR",
 }
 STANDINGS = {"Honoré": 6, "Révéré": 7, "exaltée": 8, "Exalté": 8}
-BOSSES_FR = {"n'importe lequel des 6 boss": "any boss", "boss variés": "several bosses"}
+BOSSES_FR = {"n'importe lequel des 6 boss": "several bosses", "boss variés": "several bosses"}
 
 
 def lua_string(text):

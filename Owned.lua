@@ -57,9 +57,14 @@ function Owned.ScanBank(wanted)
     local last = first + (type(NUM_BANKBAGSLOTS) == "number" and NUM_BANKBAGSLOTS or 7) - 1
     for bag = first, last do ScanBag(bag, seen) end
     db.bank = {}
+    local count = 0
     for id in pairs(seen) do
+        count = count + 1
         if wanted[id] then db.bank[id] = true end
     end
+    -- When the bank was last read and how many different items it held: tells
+    -- a bank never opened from one without a piece of the lists.
+    db.bankRead = { at = ns.Try(date, "%Y-%m-%d %H:%M:%S"), items = count }
 end
 
 -- "worn", "bags", "bank" or "ticked"; nil when the character does not have it.
@@ -83,6 +88,13 @@ function Owned.Toggle(id)
     if type(db) ~= "table" then return end
     db.ticks = type(db.ticks) == "table" and db.ticks or {}
     db.ticks[id] = not db.ticks[id] or nil
+end
+
+-- For the debug snapshot: what each slot wears, in the lists or not.
+function Owned.Worn()
+    local out = {}
+    for slot = 0, LAST_WORN_SLOT do out[slot] = Id(ns.Try(GetInventoryItemID, "player", slot)) end
+    return out
 end
 
 -- For the debug snapshot: the list pieces found, and where.

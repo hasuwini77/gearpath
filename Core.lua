@@ -426,6 +426,8 @@ local function Snapshot()
     }) do
         snapshot.api[path] = Exists(path)
     end
+    snapshot.worn = ns.Owned.Worn()
+    snapshot.bankRead = Copy(type(GearPathCharDB) == "table" and GearPathCharDB.bankRead)
     if class then
         snapshot.owned = ns.Owned.State(ns.Data.Ids(class))
         for _, listKey in ipairs(ns.Data.LISTS) do

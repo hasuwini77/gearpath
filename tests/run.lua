@@ -725,6 +725,20 @@ test("worn, carried, banked and ticked pieces are all found", function()
     eq(ns.Owned.Where(18527), nil, "unticked")
 end)
 
+test("the snapshot has what is worn outside the lists, and when the bank was read", function()
+    local ns = Load()
+    world.worn[5] = 99998
+    Slash("debug")
+    eq(GearPathDB.debug.worn[5], 99998, "a worn piece no list names")
+    eq(GearPathDB.debug.bankRead, nil, "a bank never opened")
+    world.bank[-1] = { 18510, 99999 }
+    ns.Fire("BANKFRAME_OPENED")
+    RunTimers()
+    Slash("debug")
+    eq(GearPathDB.debug.bankRead.items, 2, "read, with what it held")
+    eq(#GearPathDB.log, 0, "nothing logged")
+end)
+
 test("the old container API is used when the new one is missing", function()
     local ns = Load()
     _G.C_Container = nil

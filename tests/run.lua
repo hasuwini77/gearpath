@@ -99,8 +99,9 @@ local function NewGame(options)
     _G.Minimap = Widget("Frame", "Minimap")
     _G.GameTooltip = Widget("GameTooltip")
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) chat[#chat + 1] = text end }
-    _G.CreateFrame = function(kind, name)
+    _G.CreateFrame = function(kind, name, parent)
         local frame = Widget(kind, name)
+        frame.parent = parent
         frames[#frames + 1] = frame
         if name then _G[name] = frame end
         return frame
@@ -153,6 +154,28 @@ local function NewGame(options)
             return node and { posX = node[1], ranksPurchased = node[2], maxRanks = 5 } or nil
         end,
     } or nil
+    -- The map: zones by id, the game's own pin, the world map.
+    world.zones = { [1422] = "Western Plaguelands", [1423] = "Eastern Plaguelands", [1434] = "Stranglethorn Vale",
+        [1444] = "Feralas", [1454] = "Orgrimmar" }
+    _G.UiMapPoint = { CreateFromCoordinates = function(mapId, x, y)
+        return { uiMapID = mapId, position = { x = x, y = y } }
+    end }
+    _G.C_Map = {
+        GetMapInfo = function(mapId) return world.zones[mapId] and { name = world.zones[mapId] } or nil end,
+        CanSetUserWaypointOnMap = function(mapId) return not world.noPin end,
+        SetUserWaypoint = function(point) world.pin = point end,
+        GetUserWaypoint = function() return world.pin end,
+        ClearUserWaypoint = function() world.pin = nil end,
+        OpenWorldMap = function(mapId) world.opened = mapId end,
+    }
+    _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) world.tracked = on end }
+    -- The quest log: quest id -> "on" or "ready".
+    world.quests = {}
+    _G.C_QuestLog = {
+        IsOnQuest = function(id) return world.quests[id] ~= nil end,
+        ReadyForTurnIn = function(id) return world.quests[id] == "ready" end,
+    }
+    _G.TomTom, _G.DropOffAPI = nil, nil
     _G.ChatEdit_InsertLink = function(link) world.linked = link; return true end
     _G.issecretvalue = nil
 end
@@ -167,8 +190,8 @@ local function RunTimers()
     end
 end
 
-local FILES = { "Locales.lua", "Data.lua", "Data/Shaman.lua", "Core.lua", "Owned.lua", "Route.lua", "UI.lua",
-    "MinimapButton.lua" }
+local FILES = { "Locales.lua", "Data.lua", "Data/Shaman.lua", "Places.lua", "Core.lua", "Owned.lua", "Route.lua",
+    "Nav.lua", "Focus.lua", "UI.lua", "MinimapButton.lua" }
 
 -- Loads the addon as the game does, in the TOC's order, and logs in.
 local function Load(options)
@@ -904,14 +927,24 @@ end)
 -- The window
 ---------------------------------------------------------------------------
 
+-- Is a frame on screen: itself and all it sits in.
+local function Visible(frame)
+    while frame do
+        if rawget(frame, "shown") == false then return false end
+        frame = rawget(frame, "parent")
+    end
+    return true
+end
+
 local function Texts()
     local out = {}
     local function walk(widget)
         if widget.shown == false then return end
-        if widget.text and widget.text ~= "" then out[#out + 1] = widget.text end
+        local text = rawget(widget, "text")
+        if text and text ~= "" then out[#out + 1] = text end
     end
     for _, frame in ipairs(frames) do
-        if frame.shown ~= false then
+        if Visible(frame) then
             for _, value in pairs(frame) do
                 if type(value) == "table" and rawget(value, "kind") == "FontString" then walk(value) end
             end
@@ -1003,7 +1036,11 @@ test("the window opens on the next step and its pieces", function()
     check(table.concat(GameTooltip.lines, "\n"):find("item " .. piece.step.item[1], 1, true), "the item's tooltip")
     local id = piece.step.item[1]
     piece.scripts.OnClick(piece)
-    eq(ns.Owned.Where(id), "ticked", "a click ticks the piece")
+    eq(ns.Owned.Where(id), nil, "a click does not tick the piece")
+    check(ns.Focus.Is(id), "it shows the way to it")
+    eq(#Pieces(), 0, "in place of the next step")
+    ns.Tick(id)
+    check(not ns.Focus.Is(id), "a piece that is mine is no longer in focus")
     check(Pieces()[1] == nil or Pieces()[1].step.item[1] ~= id, "and it leaves the next step")
     -- A dungeon reads as an order.
     local dungeon = { group = { key = "zone:STRAT", title = "Stratholme" }, steps = {} }
@@ -1094,14 +1131,16 @@ test("a long list scrolls with the wheel and says what is below", function()
     eq(ns.UI.State().offset, 0, "a new list starts at the top")
 end)
 
-test("a click ticks a piece, a shift-click links it", function()
+test("a click on the box ticks a piece, a shift-click on the row links it", function()
     local ns = Load()
     world.known[16309] = { "Drakefire Amulet", 4 }
     GearPathCharDB = { spec = "restoration", list = "raid", mode = "best" }
     Slash("")
     local row = Rows()[1]
     eq(row.step.item[1], 16309, "the one row of the raid list")
-    row.scripts.OnClick(row)
+    row.box.scripts.OnEnter(row.box)
+    check(GameTooltip.lines[1]:match("^Tick it yourself"), "the box says what it does")
+    row.box.scripts.OnClick(row.box)
     eq(ns.Owned.Where(16309), "ticked", "ticked")
     check(Texts():match("ticked by you"), "and shown as such")
     check(Texts():match("Everything on this list is yours"), "the list is finished")
@@ -1110,6 +1149,12 @@ test("a click ticks a piece, a shift-click links it", function()
     row.scripts.OnClick(row)
     check(world.linked and world.linked:match("item:16309"), "linked in chat")
     eq(ns.Owned.Where(16309), "ticked", "a shift-click does not untick")
+    world.shift = false
+    row.scripts.OnClick(row)
+    eq(ns.Owned.Where(16309), "ticked", "nor does a click")
+    check(not ns.Focus.Is(16309), "and a piece already mine gets no way")
+    row.box.scripts.OnClick(row.box)
+    eq(ns.Owned.Where(16309), nil, "the box unticks")
 end)
 
 test("the tooltip gives the source and the other pieces of the slot", function()
@@ -1192,6 +1237,298 @@ test("a class without a list gets a plain message", function()
     eq(#GearPathDB.log, 0, "without an error")
     Slash("debug")
     eq(GearPathDB.debug.classToken, "WARRIOR", "the snapshot still works")
+end)
+
+---------------------------------------------------------------------------
+-- The piece in focus: where to go, and the arrow
+---------------------------------------------------------------------------
+
+-- TomTom as far as the addon uses it. world.arrows: the waypoints in place.
+local function WithTomTom()
+    world.arrows = {}
+    _G.TomTom = {
+        AddWaypoint = function(_, mapId, x, y, options)
+            local uid = { mapId, x, y, title = options.title }
+            world.arrows[#world.arrows + 1] = uid
+            world.placed = (world.placed or 0) + 1
+            return uid
+        end,
+        RemoveWaypoint = function(_, uid)
+            for index, arrow in ipairs(world.arrows) do
+                if arrow == uid then return table.remove(world.arrows, index) end
+            end
+        end,
+    }
+end
+
+local KIRTONOS = 13969    -- Loomguard Armbraces: Kirtonos the Herald, Scholomance
+
+for _, locale in ipairs({ "enUS", "frFR" }) do
+    test("every piece says where to go or what to do instead (" .. locale .. ")", function()
+        local ns = Load({ locale = locale })
+        local placeless = { craft = true, ah = true, chain = true, rep = true }
+        for _, spec in ipairs(ns.Data.Class("SHAMAN").specs) do
+            for listKey, list in pairs(spec.lists) do
+                for _, slot in ipairs(list.slots) do
+                    for _, item in ipairs(slot) do
+                        local where = ("%s/%s/%s"):format(spec.key, listKey, item[2])
+                        local place = ns.Places.Of(item)
+                        local words = { place.act, place.note }
+                        check(place.act ~= "" and place.act ~= "?", "what to do for " .. where)
+                        check(#place.stops > 0 or placeless[item.src[1]], "a place for " .. where)
+                        for _, stop in ipairs(place.stops) do
+                            check(stop.x > 0 and stop.x < 1 and stop.y > 0 and stop.y < 1, "on the map: " .. where)
+                            check(type(stop.mapId) == "number" and stop.mapId >= 1411, "a map for " .. where)
+                            check(type(stop.name) == "string" and stop.name ~= "", "a name for the stop of " .. where)
+                            words[#words + 1] = stop.name
+                            words[#words + 1] = stop.act
+                        end
+                        for _, text in ipairs(words) do
+                            check(not text:match("[A-Z]+_[A-Z0-9_]+") and not text:find("%", 1, true),
+                                "words of " .. where .. ": " .. text)
+                        end
+                        if item.src[1] == "quest" then check(#place.stops > 0, "a quest has a place: " .. where) end
+                        check(ns.Places.Current(place) == nil or #place.stops > 0, "a stop now for " .. where)
+                    end
+                end
+            end
+        end
+        -- What has no place: crafts, the auction house, and three named ones.
+        eq(#ns.Places.Of({ 1, "x", src = { "chain", "DMF" } }).stops, 0, "Darkmoon tickets")
+        eq(#ns.Places.Of({ 1, "x", src = { "chain", "ABYSSAL" } }).stops, 0, "a summoned boss")
+        eq(#ns.Places.Of({ 1, "x", src = { "rep", "WATCHERS", 8 } }).stops, 0, "a vendor nobody has placed")
+    end)
+end
+
+test("a quest leads to its giver, then to the dungeon, then back", function()
+    local ns = Load()
+    local place = ns.Places.Of({ 15805, "Penelope's Rose", src = { "quest", "Kirtonos the Herald", "SCHOLO" } })
+    local stop, index = ns.Places.Current(place)
+    eq(stop.name, "Eva Sarkhoff", "the giver while the quest is not in the log")
+    eq(index, 1, "the first stop")
+    world.quests[5384] = "on"
+    eq(ns.Places.Current(place).name, "Scholomance", "then the dungeon")
+    world.quests[5384] = "ready"
+    stop = ns.Places.Current(place)
+    eq(stop.name, "Eva Sarkhoff", "then the giver again")
+    eq(stop.act, "Hand in the quest: Kirtonos the Herald.", "to hand it in")
+    -- The end of a quest with one stop after the giver.
+    place = ns.Places.Of({ 1, "x", src = { "quest", "Work Well Done", "MOUNTHYJAL" } })
+    world.quests[93848] = "ready"
+    eq(ns.Places.Current(place).name, "Ketharas", "a quest without its own turn-in ends at its last stop")
+    -- A quest given inside the dungeon.
+    place = ns.Places.Of({ 1, "x", src = { "quest", "The Princess Saved?", "BRD" } })
+    eq(ns.Places.Current(place).name, "Blackrock Depths", "the dungeon that gives it")
+    world.quests[4004] = "ready"
+    eq(ns.Places.Current(place).name, "Thrall", "then Orgrimmar")
+    -- A client that says nothing about quests.
+    _G.C_QuestLog = nil
+    check(ns.Places.Current(place), "still a stop")
+end)
+
+test("a click on a row shows where to go, with TomTom's arrow", function()
+    local ns = Load()
+    WithTomTom()
+    GearPathCharDB = { spec = "restoration", list = "preraid", mode = "best" }
+    Slash("")
+    ns.Focus.Start()
+    eq(#world.arrows, 0, "no arrow before a piece is picked")
+    local row
+    for _ = 1, 40 do
+        for _, candidate in ipairs(Rows()) do
+            if candidate.step.item[1] == KIRTONOS then row = candidate end
+        end
+        if row then break end
+        GearPathFrame.scripts.OnMouseWheel(GearPathFrame, -1)
+    end
+    row.scripts.OnClick(row)
+    local text = Texts()
+    check(text:find("Go to Scholomance", 1, true), "where to go")
+    check(text:find("Kill Kirtonos the Herald.", 1, true), "what to do there")
+    check(text:find("Western Plaguelands, 70, 76", 1, true), "the zone and the position")
+    check(text:find("TomTom's arrow points there.", 1, true), "what points there")
+    check(not text:match("Next step"), "in place of the next step")
+    eq(ns.UI.State().focus, "Go to Scholomance", "the snapshot has it")
+    eq(#world.arrows, 1, "one arrow")
+    local arrow = world.arrows[1]
+    eq(arrow[1], 1422, "on the right map")
+    check(math.abs(arrow[2] - 0.698) < 1e-6 and math.abs(arrow[3] - 0.76) < 1e-6, "in 0..1, not in percent")
+    eq(arrow.title, "Scholomance: Loomguard Armbraces", "named after the place and the piece")
+    eq(world.pin, nil, "and no pin beside it")
+    -- The arrow the player removed by hand does not come back on its own.
+    TomTom:RemoveWaypoint(arrow)
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#world.arrows, 0, "left alone")
+    ns.FocusOn(KIRTONOS)
+    eq(#world.arrows, 1, "until the piece is picked again")
+    -- The map button, then the way out.
+    GearPathFrame.focus.map.scripts.OnClick()
+    eq(world.opened, 1422, "the map opens on the zone")
+    check(not GearPathFrame.focus.resume.shown, "nothing to resume")
+    GearPathFrame.focus.stop.scripts.OnClick()
+    eq(#world.arrows, 0, "Stop removes the arrow")
+    check(Texts():match("Next step"), "and the next step is back")
+    eq(#GearPathDB.log, 0, "nothing logged: " .. tostring(GearPathDB.log[1]))
+end)
+
+test("the way ends when the piece is owned, not when the window closes", function()
+    local ns = Load()
+    WithTomTom()
+    GearPathCharDB.spec = "restoration"
+    Slash("")
+    ns.FocusOn(KIRTONOS)
+    Slash("")
+    check(not ns.UI.IsShown(), "window closed")
+    eq(#world.arrows, 1, "the arrow stays: it is on the road that it helps")
+    ns.Choose("spec", "elemental")
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#world.arrows, 1, "looking at another spec keeps it")
+    world.bags[0][1] = KIRTONOS
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#world.arrows, 0, "the piece is in the bags: no arrow left")
+    eq(GearPathCharDB.focus, nil, "nor focus")
+end)
+
+test("the way comes back after a login, and follows the quest log", function()
+    local ns = Load()
+    WithTomTom()
+    GearPathCharDB.focus = 15805
+    ns.Fire("QUEST_ACCEPTED")
+    ns.Focus.Start()
+    eq(world.arrows[1].title, "Eva Sarkhoff: Penelope's Rose", "the giver first")
+    world.quests[5384] = "on"
+    ns.Fire("QUEST_ACCEPTED")
+    RunTimers()
+    eq(#world.arrows, 1, "one arrow at a time")
+    eq(world.arrows[1].title, "Scholomance: Penelope's Rose", "the dungeon once the quest is taken")
+    world.quests[5384] = "ready"
+    ns.Fire("UNIT_QUEST_LOG_CHANGED", "player")
+    RunTimers()
+    eq(world.arrows[1].title, "Eva Sarkhoff: Penelope's Rose", "back to the giver once it is done")
+    -- A piece that left the lists.
+    GearPathCharDB.focus = 999999
+    ns.Focus.Update()
+    eq(#world.arrows, 0, "no arrow to a piece the lists no longer have")
+    eq(GearPathCharDB.focus, nil, "forgotten")
+end)
+
+test("without TomTom the game's pin points there, and only ours is removed", function()
+    local ns = Load()
+    Slash("")
+    ns.FocusOn(KIRTONOS)
+    eq(world.pin and world.pin.uiMapID, 1422, "the pin")
+    check(world.tracked, "followed on screen")
+    check(Texts():find("The pin on the game's map is there.", 1, true), "and said")
+    world.pin = { uiMapID = 1411, position = { x = 0.5, y = 0.5 } }
+    ns.FocusOn(nil)
+    eq(world.pin and world.pin.uiMapID, 1411, "the player's own pin stays")
+    -- Nothing can point there: the sentence stands.
+    world.noPin, world.pin = true, nil
+    ns.FocusOn(KIRTONOS)
+    local text = Texts()
+    check(text:find("Go to Scholomance", 1, true), "where to go, without an arrow")
+    check(text:find("Nothing can point there", 1, true), "and said")
+    eq(ns.Nav.State().via, nil, "nothing placed")
+    _G.UiMapPoint, _G.C_Map = nil, nil
+    ns.FocusOn(nil)
+    ns.FocusOn(KIRTONOS)
+    eq(ns.Nav.Mode(), "none", "no map functions at all")
+    check(Texts():find("Go to Scholomance", 1, true), "still says where")
+end)
+
+test("a piece with no place says what to do instead and leaves the arrow alone", function()
+    local ns = Load({ locale = "frFR" })
+    WithTomTom()
+    GearPathCharDB.spec = "restoration"
+    Slash("")
+    ns.FocusOn(KIRTONOS)
+    ns.FocusOn(18510)
+    eq(#world.arrows, 0, "the arrow to the last piece is gone")
+    local text = Texts()
+    check(text:find("Pas de lieu où aller", 1, true), "no place")
+    check(text:find("Achète-la à l'hôtel des ventes, ou demande à un artisan : Travail du cuir.", 1, true),
+        "what to do instead")
+    check(not GearPathFrame.focus.map.shown, "no map button")
+    eq(#GearPathDB.log, 0, "nothing logged: " .. tostring(GearPathDB.log[1]))
+end)
+
+test("DropOff's whole trip comes first when DropOff offers it", function()
+    local ns = Load()
+    WithTomTom()
+    local guided, stopped
+    local trip = { time = "about 8 min", current = 2, steps = { "Walk to the flight master", "Fly to Hammerfall" } }
+    _G.DropOffAPI = {
+        major = 1,
+        Guide = function(place) guided = place; return true end,
+        Stop = function(owner) stopped = owner end,
+        State = function(owner) return owner == "GearPath" and trip or nil end,
+    }
+    Slash("")
+    ns.FocusOn(KIRTONOS)
+    eq(guided and guided.mapId, 1422, "given to DropOff")
+    eq(guided.owner, "GearPath", "under our name")
+    eq(#world.arrows, 0, "and no arrow of our own")
+    local text = Texts()
+    check(text:find("DropOff leads the way: about 8 min", 1, true), "the time")
+    check(text:find("2. Fly to Hammerfall", 1, true), "the steps")
+    -- The trip moves on: DropOff says so and the window follows.
+    trip.steps[2] = "Fly to Light's Hope Chapel"
+    guided.onUpdate()
+    RunTimers()
+    check(Texts():find("Light's Hope Chapel", 1, true), "redrawn")
+    -- DropOff goes back to a hand-in: nothing fights it for the arrow.
+    local kept = trip
+    trip = nil
+    guided.onUpdate()
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    eq(#world.arrows, 0, "no arrow against DropOff's")
+    check(Texts():find("DropOff went back to your quests.", 1, true), "said")
+    check(GearPathFrame.focus.resume.shown, "with a way to take it back")
+    trip, guided = kept, nil
+    GearPathFrame.focus.resume.scripts.OnClick()
+    check(guided, "asked again")
+    stopped = nil
+    ns.FocusOn(nil)
+    eq(stopped, "GearPath", "Stop stops DropOff too")
+    -- DropOff refuses, fails, or is another version: TomTom.
+    for name, api in pairs({
+        refuses = { major = 1, Guide = function() return false end, Stop = Never, State = Never },
+        fails = { major = 1, Guide = function() error("boom") end, Stop = Never, State = Never },
+        newer = { major = 2, Guide = function() return true end, Stop = Never, State = Never },
+    }) do
+        _G.DropOffAPI = api
+        ns.FocusOn(KIRTONOS)
+        eq(#world.arrows, 1, "TomTom when DropOff " .. name)
+        ns.FocusOn(nil)
+    end
+end)
+
+test("after an update without a restart, a click says to restart", function()
+    local ns = Load()
+    ns.Focus, ns.Places, ns.Nav = nil, nil, nil
+    Slash("")
+    local row = Rows()[1]
+    row.scripts.OnClick(row)
+    check(chat[#chat]:match("quit the game and start it again"), "said in chat")
+    Slash("debug")
+    check(GearPathDB.debug.places == nil, "the snapshot does without them")
+    eq(#GearPathDB.log, 0, "nothing logged: " .. tostring(GearPathDB.log[1]))
+end)
+
+test("the snapshot names the zone of every place", function()
+    local ns = Load()
+    WithTomTom()
+    ns.FocusOn(KIRTONOS)
+    Slash("debug")
+    local debug = GearPathDB.debug
+    eq(debug.places["dungeon SCHOLO"], "1422 Western Plaguelands 69.8, 76.0", "the client's name")
+    eq(debug.places["dungeon MARA"], "1443 ? 29.5, 57.8", "a map the client does not know")
+    eq(debug.focus.name, "Loomguard Armbraces", "the piece in focus")
+    eq(debug.nav.via, "tomtom", "and what points there")
 end)
 
 ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ local BUTTON_HEIGHT, BUTTON_GAP = 22, 4
 local TOP = 36                               -- from the top edge down to the spec buttons
 local HEADER_HEIGHT, ROW_HEIGHT = 24, 36
 local LIST_CAP = 396                         -- the list scrolls past this height
+local LIST_MIN = 180                         -- and keeps this much under a tall block
 local FOOTER = 26
 local ICON, CHECK = 26, 16
 local PIECE_GAP = 6
@@ -155,10 +156,25 @@ local function RowClick(self)
     HideTooltip()
     if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
         LinkInChat(step.item[1])
-    else
-        ns.Owned.Toggle(step.item[1])
-        ns.Refresh()
+    elseif not step.done then
+        ns.FocusOn(step.item[1])
     end
+end
+
+-- The box at the left of a row, for a piece the bags do not show.
+local function BoxClick(self)
+    local step = self.row.step
+    if not step then return end
+    HideTooltip()
+    ns.Tick(step.item[1])
+end
+
+local function BoxTooltip(self)
+    local step = self.row.step
+    if not step or not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(ns.Owned.Where(step.item[1]) == "ticked" and L.UNTICK or L.TICK, 1, 1, 1, true)
+    GameTooltip:Show()
 end
 
 local function NewRow()
@@ -170,9 +186,27 @@ local function NewRow()
     row.hover:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 4, 0)
     row.hover:SetColorTexture(1, 1, 1, 0.06)
 
+    -- Marks the piece in focus.
+    row.fill = row:CreateTexture(nil, "BACKGROUND")
+    row.fill:SetPoint("TOPLEFT", row, "TOPLEFT", -4, 0)
+    row.fill:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 4, 0)
+    row.fill:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.12)
+
     row.check = row:CreateTexture(nil, "ARTWORK")
     row.check:SetSize(CHECK, CHECK)
     row.check:SetPoint("LEFT", row, "LEFT", 0, 0)
+
+    -- As tall as the row: easier to hit than the drawn box.
+    row.box = CreateFrame("Button", nil, row)
+    row.box.row = row
+    row.box:SetSize(CHECK + 6, ROW_HEIGHT)
+    row.box:SetPoint("LEFT", row, "LEFT", -4, 0)
+    row.box.hover = row.box:CreateTexture(nil, "HIGHLIGHT")
+    row.box.hover:SetAllPoints(row.box)
+    row.box.hover:SetColorTexture(1, 1, 1, 0.12)
+    row.box:SetScript("OnEnter", BoxTooltip)
+    row.box:SetScript("OnLeave", HideTooltip)
+    row.box:SetScript("OnClick", BoxClick)
 
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(ICON, ICON)
@@ -271,6 +305,76 @@ local function Select(button, on)
     button.label:SetTextColor(color[1], color[2], color[3])
 end
 
+-- The block of the piece in focus: where to go, what to do there, the way.
+local function BuildFocus()
+    local block = CreateFrame("Frame", nil, frame)
+    frame.focus = block
+    block:SetWidth(INNER)
+    block.fill = block:CreateTexture(nil, "BACKGROUND")
+    block.fill:SetAllPoints(block)
+    block.fill:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.12)
+    block.edge = block:CreateTexture(nil, "BORDER")
+    block.edge:SetPoint("TOPLEFT", block, "TOPLEFT", 0, 0)
+    block.edge:SetPoint("BOTTOMLEFT", block, "BOTTOMLEFT", 0, 0)
+    block.edge:SetWidth(2)
+    block.edge:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+
+    local function Text(font, color, width)
+        local text = block:CreateFontString(nil, "OVERLAY", font)
+        text:SetJustifyH("LEFT")
+        text:SetJustifyV("TOP")
+        text:SetWidth(width)
+        if color then text:SetTextColor(color[1], color[2], color[3]) end
+        return text
+    end
+    local width = INNER - 2 * NEXT_PAD - 2
+    block.label = Text("GameFontHighlightSmall", GREY, width)
+    block.label:SetText(L.FOCUS)
+    block.title = Text("GameFontNormalLarge", nil, width)
+    block.where = Text("GameFontHighlightSmall", GREY, width)
+    block.act = Text("GameFontHighlight", nil, width)
+    block.after = Text("GameFontHighlightSmall", GREY, width)
+    block.way = Text("GameFontHighlightSmall", nil, width)
+    for _, text in ipairs({ block.title, block.act, block.after, block.way }) do text:SetWordWrap(true) end
+
+    -- The piece, with the tooltip of its row.
+    block.item = CreateFrame("Button", nil, block)
+    block.item:SetSize(width, ICON)
+    block.item.icon = block.item:CreateTexture(nil, "ARTWORK")
+    block.item.icon:SetSize(ICON, ICON)
+    block.item.icon:SetPoint("LEFT", block.item, "LEFT", 0, 0)
+    block.item.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    block.item.name = block.item:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    block.item.name:SetPoint("LEFT", block.item.icon, "RIGHT", 8, 0)
+    block.item.name:SetWidth(width - ICON - 8)
+    block.item.name:SetJustifyH("LEFT")
+    block.item.name:SetWordWrap(false)
+    block.item:SetScript("OnEnter", function(self)
+        if not GameTooltip or not self.id then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if not pcall(GameTooltip.SetItemByID, GameTooltip, self.id) then
+            pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.id)
+        end
+        GameTooltip:Show()
+    end)
+    block.item:SetScript("OnLeave", HideTooltip)
+    block.item:SetScript("OnClick", function(self)
+        if self.id and ns.Try(IsShiftKeyDown) then LinkInChat(self.id) end
+    end)
+
+    local third = (width - 2 * BUTTON_GAP) / 3
+    block.map = TextButton(third, function()
+        if block.mapId and not ns.Nav.OpenMap(block.mapId) then ns.Print(L.NO_MAP) end
+    end, L.TIP_MAP)
+    block.map.label:SetText(L.BUTTON_MAP)
+    block.resume = TextButton(third, function() ns.FocusOn(block.item.id) end, L.TIP_RESUME)
+    block.resume.label:SetText(L.BUTTON_RESUME)
+    block.stop = TextButton(third, function() ns.FocusOn(nil) end, L.TIP_STOP)
+    block.stop.label:SetText(L.BUTTON_STOP)
+    for _, button in ipairs({ block.map, block.resume, block.stop }) do button:SetParent(block) end
+    block:Hide()
+end
+
 -- Builds the window into `frame`. UI.Show keeps it only when all of it was built.
 local function Build()
     frame = CreateFrame("Frame", "GearPathFrame", UIParent, "BackdropTemplate")
@@ -365,6 +469,7 @@ local function Build()
     nextUp.title:SetJustifyH("LEFT")
     nextUp.title:SetJustifyV("TOP")
     nextUp:Hide()
+    BuildFocus()
 
     frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.empty:SetWidth(INNER)
@@ -428,16 +533,103 @@ local function MaxOffset(lines, cap)
     return 0
 end
 
--- Draws the next step at y and returns its height; 0 when the list is done.
-local function DrawNext(plan, y)
-    local block = frame.next
+-- The line that says what points the way.
+local function WayText(stop)
+    if not stop then return "" end
+    local trip = ns.Nav.Trip()
+    if trip then
+        local lines = { L.VIA_DROPOFF:format(trip.time or "") }
+        for index, step in ipairs(trip.steps or {}) do
+            lines[#lines + 1] = ("%s%d. %s|r"):format(index == (trip.current or 1) and "|cffffd100" or "|cffffffff",
+                index, step)
+        end
+        return table.concat(lines, "\n")
+    end
+    if ns.Nav.Released() then return L.VIA_RELEASED end
+    local via = ns.Nav.Via()
+    return via == "tomtom" and L.VIA_TOMTOM or via == "native" and L.VIA_NATIVE or L.VIA_NONE
+end
+
+-- Draws the piece in focus at y and returns its height; 0 without one.
+local function DrawFocus(y)
+    local block = frame.focus
+    local item, place, stop, index
+    if ns.Focus then item, place, stop, index = ns.Focus.Get() end
+    if not item then
+        block.item.id, block.mapId = nil, nil
+        block:Hide()
+        return 0
+    end
+    local used = NEXT_PAD
+    local function Put(widget, height, gap)
+        widget:ClearAllPoints()
+        widget:SetPoint("TOPLEFT", block, "TOPLEFT", NEXT_PAD + 2, -used)
+        widget:Show()
+        used = used + height + gap
+    end
+    local function PutText(text, words, gap)
+        text:SetText(words)
+        if words == "" then return text:Hide() end
+        local height = text:GetStringHeight()
+        Put(text, type(height) == "number" and height > 0 and height or 14, gap)
+    end
+
+    Put(block.label, 12, 4)
+    PutText(block.title, stop and L.GO_TO:format(stop.name) or L.NO_PLACE, 3)
+    local zone = stop and (ns.Places.ZoneName(stop.mapId) or "?")
+    PutText(block.where, stop and L.WHERE:format(zone, stop.x * 100, stop.y * 100) or "", 6)
+    local name, _, quality = ItemInfo(item[1])
+    block.item.id = item[1]
+    block.item.icon:SetTexture(ItemIcon(item[1]))
+    block.item.name:SetText(name or item[2])
+    block.item.name:SetTextColor(QualityColor(quality))
+    Put(block.item, ICON, 6)
+    PutText(block.act, stop and stop.act or place.act, 4)
+    local after = {}
+    local later = stop and place.stops[index + 1]
+    if later then after[1] = L.THEN:format(later.name) end
+    after[#after + 1] = place.note
+    PutText(block.after, table.concat(after, "\n"), 4)
+    PutText(block.way, WayText(stop), 4)
+
+    -- The buttons, side by side; the map and the way back only when they help.
+    used = used + 2
+    local x = NEXT_PAD + 2
+    block.mapId = stop and stop.mapId or nil
+    for _, entry in ipairs({ { block.map, stop }, { block.resume, stop and ns.Nav.Released() }, { block.stop, true } }) do
+        local button, wanted = entry[1], entry[2]
+        button:ClearAllPoints()
+        if wanted then
+            button:SetPoint("TOPLEFT", block, "TOPLEFT", x, -used)
+            button:Show()
+            x = x + button:GetWidth() + BUTTON_GAP
+        else
+            button:Hide()
+        end
+    end
+    used = used + BUTTON_HEIGHT + NEXT_PAD
+
+    block:ClearAllPoints()
+    block:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    block:SetHeight(used)
+    block:Show()
+    return used + 6
+end
+
+local function HideNext()
     for _, piece in ipairs(pieces) do
         piece.step = nil
         piece:Hide()
     end
+    frame.next:Hide()
+end
+
+-- Draws the next step at y and returns its height; 0 when the list is done.
+local function DrawNext(plan, y)
+    local block = frame.next
+    HideNext()
     local nextUp = ns.Route.Next(plan)
     if not nextUp then
-        block:Hide()
         return 0
     end
     block:ClearAllPoints()
@@ -515,6 +707,7 @@ local function DrawRow(row, step)
         row.right:SetText("")
     end
     row:SetAlpha(step.done and 0.55 or 1)
+    if ns.Focus and ns.Focus.Is(item[1]) then row.fill:Show() else row.fill:Hide() end
 end
 
 local function PlaceChoices(spec, listKey, mode, counts)
@@ -544,6 +737,7 @@ function UI.Render()
         frame.bar:Hide()
         frame.notes:Hide()
         frame.next:Hide()
+        frame.focus:Hide()
         frame.footer:SetText("")
         frame.more:SetText("")
         frame.empty:ClearAllPoints()
@@ -597,10 +791,12 @@ function UI.Render()
         frame.notes:Hide()
     end
 
-    -- The next step takes its height from the list's, so the window keeps its size.
-    local nextHeight = DrawNext(plan, y)
-    y = y + nextHeight
-    local cap = LIST_CAP - nextHeight
+    -- The piece in focus, else the next step. The block takes its height from
+    -- the list's, so the window keeps its size.
+    local blockHeight = DrawFocus(y)
+    if blockHeight > 0 then HideNext() else blockHeight = DrawNext(plan, y) end
+    y = y + blockHeight
+    local cap = math.max(LIST_MIN, LIST_CAP - blockHeight)
 
     -- A change of spec, list or mode starts again from the top.
     local key = spec.key .. listKey .. mode
@@ -697,6 +893,7 @@ function UI.State()
         offset = offset,
         rows = #rows,
         headers = #headers,
+        focus = frame ~= nil and frame.focus:IsShown() and frame.focus.title:GetText() or nil,
         next = frame ~= nil and frame.next:IsShown() and frame.next.title:GetText() or nil,
     }
 end

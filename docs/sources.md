@@ -1,6 +1,6 @@
 # Sources
 
-Pre-raid and Raid lists: Wowhead's guides, read on **2026-12-16**. PvP lists: checked on **2026-11-28**. Guides for Forever change within days; Blizzard announced item and Restoration Shaman buffs in the middle of December, so expect the next versions of the guides to move pieces.
+Pre-raid and Raid lists, and the places: Wowhead, read on **2026-12-16**. PvP lists: checked on **2026-11-28**. Guides for Forever change within days; Blizzard announced item and Restoration Shaman buffs in the middle of December, so expect the next versions of the guides to move pieces.
 
 ## What was read
 
@@ -24,6 +24,20 @@ Pre-raid and Raid lists: Wowhead's guides, read on **2026-12-16**. PvP lists: ch
 Rings and trinkets have one table on Wowhead and two slots on the character: the rows go to one slot and the other in turn, so the two best are the two aims.
 
 Raid lists: only Elemental has one on Wowhead, marked "a work in progress". Enhancement's raid set is called "just a placeholder", Restoration has none.
+
+## Where the places come from
+
+`Places.lua` holds the positions, each read on 2026-12-16 on the Wowhead Forever page of the npc, the quest or the dungeon, in percent of the zone's map. The map ids are the ones those pages give, or the client's own zone ids; `/gearpath debug` writes the name the client gives each one. No position comes from another addon.
+
+Not found, so not in the addon:
+
+- **The Darkreaver Menace**: the Horde giver. The way leads to Scholomance.
+- **The Watchers**: no page places their vendor.
+- **Prince Skaldrenox**: where he is summoned in Silithus.
+- **Dire Maul**: one entrance is known, not which wing it opens on.
+- **Stratholme**: two doors are known. Which bosses are behind which is not on the pages read, so the way leads to the main gate and names the other door.
+- **The Barrow Deeps**: two entrances. The way leads to the Mount Hyjal one and names the other.
+- **The PvP vendors**: the position is that of the blue shoulders' vendor for armor, and of the rank 14 staff's for weapons. The other pieces may be sold a few steps away.
 
 ## Verified
 

@@ -7,6 +7,7 @@
 ## IconTexture: Interface\Icons\INV_Chest_Chain_15
 ## Category: Inventory
 ## Category-frFR: Inventaire
+## OptionalDeps: DropOff, TomTom
 ## SavedVariables: GearPathDB
 ## SavedVariablesPerCharacter: GearPathCharDB
 ## AddonCompartmentFunc: GearPath_OnAddonCompartmentClick
@@ -17,8 +18,11 @@
 Locales.lua
 Data.lua
 Data\Shaman.lua
+Places.lua
 Core.lua
 Owned.lua
 Route.lua
+Nav.lua
+Focus.lua
 UI.lua
 MinimapButton.lua

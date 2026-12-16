@@ -42,6 +42,36 @@ local function Held(slot, has)
     return nil
 end
 
+local function HoldsOne(slots, names, has)
+    for _, slot in ipairs(slots) do
+        if names[slot.slot] and Held(slot, has) then return true end
+    end
+    return false
+end
+
+local ONE_HAND = { MAINHAND = true, OFFHAND = true }
+local TWO_HAND = { TWOHAND = true }
+
+-- The slots to fill. Nobody wears a two-hand weapon with a main hand and an
+-- off hand: a list that has both shows the two-hand one to who holds a
+-- two-hand piece and no main hand or off hand piece, the pair to the others.
+-- The second result is what was left out, for the tooltip.
+function Route.Slots(list, has)
+    local pair, two
+    for _, slot in ipairs(list.slots) do
+        pair = pair or slot.slot == "MAINHAND"
+        if slot.slot == "TWOHAND" then two = slot end
+    end
+    if not (pair and two) then return list.slots, nil end
+    local wantsTwo = HoldsOne(list.slots, TWO_HAND, has) and not HoldsOne(list.slots, ONE_HAND, has)
+    local slots = {}
+    for _, slot in ipairs(list.slots) do
+        local leftOut = wantsTwo and ONE_HAND[slot.slot] or not wantsTwo and TWO_HAND[slot.slot]
+        if not leftOut then slots[#slots + 1] = slot end
+    end
+    return slots, not wantsTwo and two or nil
+end
+
 local function AddStep(groups, byKey, step)
     local key, tier, title, level = Data.Group(step.item)
     local group = byKey[key]
@@ -59,10 +89,12 @@ end
 -- Returns { groups, total, done, notes, level }.
 function Route.Build(spec, listKey, mode, has, level)
     local list = spec and spec.lists[listKey]
-    local plan = { groups = {}, total = 0, done = 0, notes = list and list.notes or nil, level = level }
+    local plan = { groups = {}, total = 0, done = 0, notes = list and list.notes or nil,
+        updated = list and list.updated or nil, level = level }
     if not list then return plan end
+    local slots, twoHand = Route.Slots(list, has)
     local byKey = {}
-    for order, slot in ipairs(list.slots) do
+    for order, slot in ipairs(slots) do
         local target = Target(slot, mode, has)
         local held = Held(slot, has)
         local done = held ~= nil and held <= target
@@ -73,6 +105,7 @@ function Route.Build(spec, listKey, mode, has, level)
             order = order,
             slot = slot.slot,
             ladder = slot,
+            twoHand = slot.slot == "MAINHAND" and twoHand or nil,
             item = item,
             done = done,
             -- A lesser piece of this slot the character already holds.

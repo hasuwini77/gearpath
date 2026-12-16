@@ -322,7 +322,7 @@ end
 -- dungeon, the name of the group for the rest.
 function ns.NextTitle(nextUp)
     local group = nextUp.group
-    if group.key:find("^zone:") then return L.NEXT_RUN:format(group.title) end
+    if group.key:find("^zone:") or group.key:find("^raid:") then return L.NEXT_RUN:format(group.title) end
     return group.title
 end
 
@@ -414,6 +414,7 @@ local function Snapshot()
             snapshot.lists[listKey] = {
                 done = plan.done,
                 total = plan.total,
+                updated = plan.updated,
                 groups = groups,
                 next = nextUp and ("%s: %d steps"):format(nextUp.group.key, #nextUp.steps) or nil,
             }

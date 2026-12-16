@@ -170,10 +170,11 @@ local function NewGame(options)
     }
     _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) world.tracked = on end }
     -- The quest log: quest id -> "on" or "ready".
-    world.quests = {}
+    world.quests, world.handedIn = {}, {}
     _G.C_QuestLog = {
         IsOnQuest = function(id) return world.quests[id] ~= nil end,
         ReadyForTurnIn = function(id) return world.quests[id] == "ready" end,
+        IsQuestFlaggedCompleted = function(id) return world.handedIn[id] == true end,
     }
     _G.TomTom, _G.DropOffAPI = nil, nil
     _G.ChatEdit_InsertLink = function(link) world.linked = link; return true end
@@ -1155,6 +1156,15 @@ test("a click on the box ticks a piece, a shift-click on the row links it", func
     check(not ns.Focus.Is(16309), "and a piece already mine gets no way")
     row.box.scripts.OnClick(row.box)
     eq(ns.Owned.Where(16309), nil, "the box unticks")
+    -- A piece that was found is ticked by the game, not by the box.
+    world.bags[0][1] = 16309
+    ns.Fire("BAG_UPDATE_DELAYED")
+    RunTimers()
+    row = Rows()[1]
+    row.box.scripts.OnEnter(row.box)
+    check(GameTooltip.lines[1]:match("^Ticked on its own"), "the box says so")
+    row.box.scripts.OnClick(row.box)
+    eq(GearPathCharDB.ticks[16309], nil, "and leaves no tick behind")
 end)
 
 test("the tooltip gives the source and the other pieces of the slot", function()
@@ -1321,6 +1331,13 @@ test("a quest leads to its giver, then to the dungeon, then back", function()
     eq(ns.Places.Current(place).name, "Blackrock Depths", "the dungeon that gives it")
     world.quests[4004] = "ready"
     eq(ns.Places.Current(place).name, "Thrall", "then Orgrimmar")
+    -- Handed in for another reward: no way back to the giver.
+    world.quests, world.handedIn = {}, { [5384] = true }
+    place = ns.Places.Of({ 15805, "Penelope's Rose", src = { "quest", "Kirtonos the Herald", "SCHOLO" } })
+    eq(ns.Places.Current(place), nil, "no stop for a quest already handed in")
+    check(place.act:match("already handed in"), "and said")
+    world.handedIn = {}
+    place = ns.Places.Of({ 1, "x", src = { "quest", "The Princess Saved?", "BRD" } })
     -- A client that says nothing about quests.
     _G.C_QuestLog = nil
     check(ns.Places.Current(place), "still a stop")
@@ -1474,6 +1491,13 @@ test("DropOff's whole trip comes first when DropOff offers it", function()
     local text = Texts()
     check(text:find("DropOff leads the way: about 8 min", 1, true), "the time")
     check(text:find("2. Fly to Hammerfall", 1, true), "the steps")
+    -- A long trip is cut, so that the list keeps its place.
+    trip.steps = { "a1", "a2", "a3", "a4", "a5", "a6" }
+    guided.onUpdate()
+    RunTimers()
+    check(Texts():find("4. a4", 1, true) and not Texts():find("a5", 1, true), "four steps")
+    check(Texts():find("+2 more", 1, true), "and how many follow")
+    trip.steps = { "Walk to the flight master", "Fly to Hammerfall" }
     -- The trip moves on: DropOff says so and the window follows.
     trip.steps[2] = "Fly to Light's Hope Chapel"
     guided.onUpdate()

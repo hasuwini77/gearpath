@@ -422,7 +422,7 @@ local function Snapshot()
         "ChatEdit_InsertLink", "ChatFrameUtil.InsertLink", "issecretvalue", "BackdropTemplateMixin",
         "C_ClassTalents.GetActiveConfigID", "C_Traits.GetConfigInfo", "C_Traits.GetTreeNodes",
         "C_Traits.GetNodeInfo", "C_Map.SetUserWaypoint", "C_Map.OpenWorldMap", "C_QuestLog.IsOnQuest",
-        "C_QuestLog.ReadyForTurnIn", "C_QuestLog.IsComplete",
+        "C_QuestLog.ReadyForTurnIn", "C_QuestLog.IsQuestFlaggedCompleted", "C_QuestLog.IsComplete",
     }) do
         snapshot.api[path] = Exists(path)
     end
@@ -569,10 +569,19 @@ for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", 
 end
 
 -- A quest taken, finished or handed in: the next stop may be another one.
+-- These come at every kill of a quest, so the bags are not read again.
+local followPending = false
+
 for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "UNIT_QUEST_LOG_CHANGED" }) do
     handlers[event] = function()
         local saved = type(GearPathCharDB) == "table" and GearPathCharDB
-        if saved and saved.focus then QueueScan() end
+        if followPending or not saved or not saved.focus then return end
+        followPending = true
+        After(RESCAN_DELAY, function()
+            followPending = false
+            Follow()
+            ns.Refresh()
+        end)
     end
 end
 

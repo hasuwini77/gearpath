@@ -22,6 +22,7 @@ local NEXT_HEIGHT = NEXT_PAD + 12 + 4 + 14 + 6 + ICON + NEXT_PAD    -- label, ti
 local TEXT_LEFT = CHECK + 6 + ICON + 8
 local RIGHT_WIDTH = 64
 local WHEEL_STEP = 2
+local MAX_STEPS = 4                          -- of a trip: the rest is counted
 local RENDER_DELAY = 0.2
 
 local ICON_UNKNOWN = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -165,6 +166,10 @@ end
 local function BoxClick(self)
     local step = self.row.step
     if not step then return end
+    -- A piece that was found needs no tick: one left there would still count
+    -- it once it is sold.
+    local where = ns.Owned.Where(step.item[1])
+    if where and where ~= "ticked" then return end
     HideTooltip()
     ns.Tick(step.item[1])
 end
@@ -173,7 +178,8 @@ local function BoxTooltip(self)
     local step = self.row.step
     if not step or not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(ns.Owned.Where(step.item[1]) == "ticked" and L.UNTICK or L.TICK, 1, 1, 1, true)
+    local where = ns.Owned.Where(step.item[1])
+    GameTooltip:AddLine(where == "ticked" and L.UNTICK or where and L.TICK_OWNED or L.TICK, 1, 1, 1, true)
     GameTooltip:Show()
 end
 
@@ -535,14 +541,17 @@ end
 
 -- The line that says what points the way.
 local function WayText(stop)
-    if not stop then return "" end
+    if not stop or not ns.Focus.Started() then return "" end
     local trip = ns.Nav.Trip()
     if trip then
         local lines = { L.VIA_DROPOFF:format(trip.time or "") }
-        for index, step in ipairs(trip.steps or {}) do
+        local steps = trip.steps or {}
+        for index = 1, math.min(#steps, MAX_STEPS) do
+            local step = steps[index]
             lines[#lines + 1] = ("%s%d. %s|r"):format(index == (trip.current or 1) and "|cffffd100" or "|cffffffff",
                 index, step)
         end
+        if #steps > MAX_STEPS then lines[#lines + 1] = L.STEPS_MORE:format(#steps - MAX_STEPS) end
         return table.concat(lines, "\n")
     end
     if ns.Nav.Released() then return L.VIA_RELEASED end

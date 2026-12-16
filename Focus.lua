@@ -69,6 +69,10 @@ function Focus.Set(id)
     Focus.Update()
 end
 
+function Focus.Started()
+    return started
+end
+
 function Focus.Start()
     started = true
     Focus.Update()

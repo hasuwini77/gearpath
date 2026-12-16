@@ -101,6 +101,11 @@ local function QuestStops(src)
     return stops, quest.id, quest.note or goal and goal.note
 end
 
+local function HandedIn(id)
+    local done = id and ns.Try(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, id)
+    return done ~= nil and not ns.Secret(done) and done == true
+end
+
 -- Where to go for a piece: { stops = { stop, ... }, act, quest, note }.
 -- `act` is what to do when no stop is known: never empty.
 function Places.Of(item)
@@ -110,6 +115,8 @@ function Places.Of(item)
     local act = Data.SourceText(item)
     if kind == "quest" then
         stops, quest, note = QuestStops(src)
+        -- Handed in already, for another reward: nobody gives it twice.
+        if HandedIn(quest) then return { stops = {}, act = L.DO_DONE:format(src[2]) } end
     elseif kind == "dungeon" or kind == "raid" then
         act = Kill(src[3])
         local point = DUNGEONS[src[2]]

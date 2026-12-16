@@ -108,6 +108,17 @@ local function HideTooltip()
     if GameTooltip then GameTooltip:Hide() end
 end
 
+-- The pieces of a slot, best first, with Wowhead's word for each.
+local function LadderLines(ladder, aimed)
+    for index, rung in ipairs(ladder) do
+        local color = ns.Owned.Has(rung[1]) and GREEN or rung == aimed and WHITE or GREY
+        local name = ns.ItemName(rung)
+        if rung.grade then name = ("%s (%s)"):format(name, L["GRADE_" .. rung.grade]) end
+        local line = ("%d. %s - %s"):format(index, name, Data.SourceText(rung))
+        GameTooltip:AddLine(line, color[1], color[2], color[3], true)
+    end
+end
+
 local function RowTooltip(row)
     local step = row.step
     if not step or not GameTooltip then return end
@@ -126,11 +137,12 @@ local function RowTooltip(row)
     if #step.ladder > 1 then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L.TIP_LADDER, GREY[1], GREY[2], GREY[3])
-        for index, rung in ipairs(step.ladder) do
-            local color = ns.Owned.Has(rung[1]) and GREEN or rung == item and WHITE or GREY
-            local line = ("%d. %s - %s"):format(index, ns.ItemName(rung), Data.SourceText(rung))
-            GameTooltip:AddLine(line, color[1], color[2], color[3], true)
-        end
+        LadderLines(step.ladder, item)
+    end
+    if step.twoHand then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.TIP_TWOHAND, GREY[1], GREY[2], GREY[3])
+        LadderLines(step.twoHand, item)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(L.TIP_CLICK, GREY[1], GREY[2], GREY[3], true)
@@ -636,7 +648,7 @@ function UI.Render()
 
     local below = #lines - offset - drawn
     frame.more:SetText(below > 0 and L.MORE_BELOW:format(below) or "")
-    frame.footer:SetText(L.CHECKED:format(class.checked))
+    frame.footer:SetText(plan.updated and L.UPDATED:format(plan.updated) or L.CHECKED:format(class.checked))
     frame:SetHeight(y + used + FOOTER)
 end
 

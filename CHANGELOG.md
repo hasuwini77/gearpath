@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The Pre-raid lists are now Wowhead's**, in its order, read again from its Forever guides: Elemental of 14 December 2026, Enhancement of 12 December, Restoration of 29 November. The date of the guide shows at the bottom of the window.
+- **Elemental has a raid list**: Wowhead's first one, a piece per slot from Hyjal Summit, The Barrow Deeps and Onyxia's Lair. Wowhead has none for Restoration and calls Enhancement's a placeholder: their notes say so.
+- The tooltip gives Wowhead's word for each piece of the slot: BiS, great, good, option.
+- A main hand and an off hand, or a two-hand weapon: the list shows the two-hand one to who holds one, and the tooltip of the main hand gives the two-hand pieces.
+- New sources: rare enemies in the world, ordinary enemies of a dungeon, The Shaper's Terrace, the Sunken Temple, Mount Hyjal, Warsong Gulch.
+
 ## 0.2.0
 
 - **Next step** at the top of the window: the one thing to do now ("Run Dire Maul") and the pieces it gives, as icons to hover. It is the easiest source that still has a piece you can wear at your level. A character too low for what is left is told the level to reach.

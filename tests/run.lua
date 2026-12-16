@@ -194,6 +194,12 @@ local function Spec(ns, key)
     return ns.Data.Spec(ns.Data.Class("SHAMAN"), key)
 end
 
+-- A list of the tests' own, so that a new version of Wowhead's lists does not
+-- break a test about the route.
+local function Own(...)
+    return { key = "own", lists = { preraid = { slots = { ... } } } }
+end
+
 local function Never() return false end
 
 local function Having(...)
@@ -235,7 +241,7 @@ end)
 
 local KINDS = {
     quest = true, dungeon = true, vendor = true, token = true, craft = true, ah = true, chain = true,
-    rep = true, honor = true, rank = true, raid = true,
+    rep = true, honor = true, rank = true, raid = true, world = true,
 }
 
 for _, locale in ipairs({ "enUS", "frFR" }) do
@@ -251,6 +257,7 @@ for _, locale in ipairs({ "enUS", "frFR" }) do
             for _, listKey in ipairs(ns.Data.LISTS) do
                 local list = spec.lists[listKey]
                 check(list, spec.key .. " has the list " .. listKey)
+                check(list.updated == nil or list.updated:match("^%d%d%d%d%-%d%d%-%d%d$"), "date of " .. listKey)
                 for _, note in ipairs(list.notes or {}) do
                     check(type(note) == "table" and note.enUS and note.frFR, "note in both languages")
                 end
@@ -273,6 +280,10 @@ for _, locale in ipairs({ "enUS", "frFR" }) do
                                 "source text of " .. where .. ": " .. tostring(text))
                         end
                         if item.needs then check(rawget(ns.L, "PROF_" .. item.needs), "profession of " .. where) end
+                        if list.updated then
+                            check(item.grade or slot.slot == "ATTUNE", "Wowhead's word for " .. where)
+                        end
+                        if item.grade then check(rawget(ns.L, "GRADE_" .. item.grade), "grade of " .. where) end
                         if item.src[1] == "rank" then
                             check(item.src[2] >= 1 and item.src[2] <= 14, "rank of " .. where)
                         end
@@ -319,13 +330,51 @@ end)
 
 test("best mode aims for the first piece of each slot", function()
     local ns = Load()
+    for _, spec in ipairs(ns.Data.Class("SHAMAN").specs) do
+        local list = spec.lists.preraid
+        local slots = ns.Route.Slots(list, Never)
+        local plan = ns.Route.Build(spec, "preraid", "best", Never, 60)
+        eq(plan.done, 0, "nothing done")
+        eq(plan.total, #slots, "one step per slot")
+        eq(plan.updated, list.updated, "the date of the list")
+        for _, name in ipairs({ "HEAD", "WRIST", "FEET" }) do
+            for _, slot in ipairs(slots) do
+                if slot.slot == name then eq(StepOf(plan, name).item[1], slot[1][1], spec.key .. " " .. name) end
+            end
+        end
+    end
     local plan = ns.Route.Build(Spec(ns, "restoration"), "preraid", "best", Never, 60)
-    eq(plan.done, 0, "nothing done")
-    eq(plan.total, #Spec(ns, "restoration").lists.preraid.slots, "one step per slot")
-    eq(StepOf(plan, "HEAD").item[1], 252561, "Living Crown")
-    eq(StepOf(plan, "WRIST").item[1], 13969, "Loomguard Armbraces")
     local _, group = StepOf(plan, "WRIST")
     eq(group.key, "zone:SCHOLO", "listed under its dungeon")
+end)
+
+test("a two-hand weapon takes the place of the main hand and the off hand", function()
+    local ns = Load()
+    local spec = Own(
+        { slot = "MAINHAND", { 1, "Mace", src = { "dungeon", "SCHOLO", "x" } },
+            { 5, "Old mace", src = { "dungeon", "SCHOLO", "x" } } },
+        { slot = "OFFHAND", { 2, "Shield", src = { "dungeon", "SCHOLO", "x" } } },
+        { slot = "TWOHAND", { 3, "Great staff", src = { "dungeon", "SCHOLO", "x" } },
+            { 4, "Staff", src = { "dungeon", "SCHOLO", "x" } } })
+    local function Plan(...) return ns.Route.Build(spec, "preraid", "best", Having(...), 60) end
+    local plan = Plan()
+    eq(plan.total, 2, "the pair when nothing is held")
+    check(not StepOf(plan, "TWOHAND"), "without the two-hand")
+    eq(StepOf(plan, "MAINHAND").twoHand, spec.lists.preraid.slots[3], "the main hand knows the other way")
+    eq(StepOf(plan, "OFFHAND").twoHand, nil, "said once")
+    plan = Plan(4)
+    eq(plan.total, 1, "the two-hand alone for who holds one")
+    eq(StepOf(plan, "TWOHAND").item[1], 3, "and the better one to aim for")
+    plan = Plan(3)
+    eq(plan.done, 1, "done with the best one")
+    plan = Plan(4, 2)
+    eq(plan.total, 2, "a better shield held: the pair")
+    plan = Plan(5, 3)
+    eq(plan.done, 1, "the best staff wins over an old mace")
+    eq(plan.total, 1, "and fills the weapons")
+    -- A list with one side only shows it.
+    plan = ns.Route.Build(Own({ slot = "TWOHAND", { 3, "Staff", src = { "ah" } } }), "preraid", "best", Never, 60)
+    eq(plan.total, 1, "a two-hand list")
 end)
 
 test("groups go from the easiest source to the hardest", function()
@@ -344,25 +393,33 @@ test("groups go from the easiest source to the hardest", function()
     check(position["craft"] < position["chain"], "gold before the long quest lines")
     check(position["chain"] < position["token"], "long quest lines before the dungeon currency")
     check(position["token"] < position["rep:FROSTWOLF"], "reputation last")
-    local fast = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "fast", Never, 60)
-    eq(fast.groups[1].key, "quests", "solo quests first")
+    local fast = ns.Route.Build(Spec(ns, "restoration"), "preraid", "fast", Never, 60)
+    eq(fast.groups[1].key, "quests", "quests in the world first")
+    local rare = { 1, "x", src = { "world", "The Windreaver", "SILITHUS" } }
+    local key, tier = ns.Data.Group(rare)
+    eq(key, "world", "a rare enemy has its own group")
+    check(tier > ns.Data.Effort({ 1, "x", src = { "craft", "LW" } }), "after what costs gold")
+    eq(ns.Data.SourceText(rare), "The Windreaver, a rare enemy (Silithus)", "and says who and where")
 end)
 
 test("fast mode takes the easiest piece of the slot", function()
     local ns = Load()
-    local spec = Spec(ns, "enhancement")
-    local best = ns.Route.Build(spec, "preraid", "best", Never, 60)
-    local fast = ns.Route.Build(spec, "preraid", "fast", Never, 60)
-    eq(StepOf(best, "TWOHAND").item[1], 19323, "best: The Unstoppable Force")
-    eq(StepOf(fast, "TWOHAND").item[1], 18538, "fast: Treant's Bane from Dire Maul, before the crafted Stormcarver")
-    eq(StepOf(fast, "HANDS").item[1], 14615, "fast: a Scholomance drop before crafted gloves")
-    eq(StepOf(fast, "LEGS").item[1], 14612, "fast: a Scholomance drop before the crafted legs")
-    for _, group in ipairs(fast.groups) do
-        for _, step in ipairs(group.steps) do
-            for _, rung in ipairs(step.ladder) do
-                if not rung.needs then
-                    check(ns.Data.Effort(step.item) <= ns.Data.Effort(rung),
-                        step.slot .. ": nothing easier is left in the slot")
+    local spec = Own({ slot = "HANDS",
+        { 1, "Far", src = { "rep", "FROSTWOLF", 8 } },
+        { 2, "Bought", boe = true, src = { "craft", "LW" } },
+        { 3, "Dropped", src = { "dungeon", "SCHOLO", "x" } },
+        { 4, "Dropped too", src = { "dungeon", "SCHOLO", "y" } } })
+    eq(StepOf(ns.Route.Build(spec, "preraid", "best", Never, 60), "HANDS").item[1], 1, "best: the first")
+    eq(StepOf(ns.Route.Build(spec, "preraid", "fast", Never, 60), "HANDS").item[1], 3,
+        "fast: a dungeon drop before a craft, the better one on a tie")
+    for _, real in ipairs(ns.Data.Class("SHAMAN").specs) do
+        for _, group in ipairs(ns.Route.Build(real, "preraid", "fast", Never, 60).groups) do
+            for _, step in ipairs(group.steps) do
+                for _, rung in ipairs(step.ladder) do
+                    if not rung.needs then
+                        check(ns.Data.Effort(step.item) <= ns.Data.Effort(rung),
+                            real.key .. " " .. step.slot .. ": nothing easier is left in the slot")
+                    end
                 end
             end
         end
@@ -371,34 +428,32 @@ end)
 
 test("a long haul comes with something to wear meanwhile", function()
     local ns = Load()
-    local plan = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "best", Never, 60)
-    local standins = {}
-    for _, group in ipairs(plan.groups) do
-        for _, step in ipairs(group.steps) do
-            if step.standin then standins[#standins + 1] = step end
+    local spec = Own(
+        { slot = "TWOHAND", { 1, "Grind", long = true, src = { "rep", "FROSTWOLF", 8 } },
+            { 2, "Dropped", src = { "dungeon", "BRS", "x" } }, { 3, "Easy", src = { "dungeon", "BRD", "x" } } },
+        { slot = "WRIST", { 4, "Line", src = { "chain", "T05", 1 } }, { 5, "Beast", src = { "dungeon", "BRS", "y" } } },
+        { slot = "HEAD", { 6, "Bought", src = { "craft", "LW" } }, { 7, "Dropped", src = { "dungeon", "BRD", "z" } } })
+    local function Standins(plan)
+        local bySlot = {}
+        for _, group in ipairs(plan.groups) do
+            for _, step in ipairs(group.steps) do
+                if step.standin then bySlot[step.slot] = step.item[1] end
+            end
         end
+        return bySlot
     end
-    local bySlot = {}
-    for _, step in ipairs(standins) do
-        bySlot[step.slot] = step
-        local target = StepOf(plan, step.slot)
-        check(ns.Data.Effort(step.item) < ns.Data.Effort(target.item), step.slot .. ": the stand-in is easier")
-    end
-    eq(bySlot.TWOHAND and bySlot.TWOHAND.item[1], 18538, "Treant's Bane until the Alterac Valley mace")
-    eq(bySlot.WRIST and bySlot.WRIST.item[1], 12966, "a dungeon drop until the Tier 0.5 wrists")
-    check(not bySlot.HEAD, "no stand-in for a piece that is not a long haul")
-    -- Not counted: the slot is still one slot.
-    eq(plan.total, #Spec(ns, "enhancement").lists.preraid.slots, "total")
-    -- Holding the stand-in: it is no longer suggested, the target says so.
-    plan = ns.Route.Build(Spec(ns, "enhancement"), "preraid", "best", Having(250617), 60)
+    local plan = ns.Route.Build(spec, "preraid", "best", Never, 60)
+    local standins = Standins(plan)
+    eq(standins.TWOHAND, 3, "the easiest weapon until the reputation one")
+    eq(standins.WRIST, 5, "a dungeon drop until the quest line's")
+    eq(standins.HEAD, nil, "no stand-in for a piece that is not a long haul")
+    eq(plan.total, 3, "not counted: the slot is still one slot")
+    -- Holding one: it is no longer suggested, the target says so.
+    plan = ns.Route.Build(spec, "preraid", "best", Having(2), 60)
     local step = StepOf(plan, "TWOHAND")
-    eq(step.item[1], 19323, "still aims for the best")
-    eq(step.have[1], 250617, "and says what is held")
-    for _, group in ipairs(plan.groups) do
-        for _, other in ipairs(group.steps) do
-            check(not (other.standin and other.slot == "TWOHAND"), "no stand-in left for the weapon")
-        end
-    end
+    eq(step.item[1], 1, "still aims for the best")
+    eq(step.have[1], 2, "and says what is held")
+    eq(Standins(plan).TWOHAND, nil, "no stand-in left for the weapon")
 end)
 
 test("an epic PvP piece lists the blue piece it is made from", function()
@@ -469,47 +524,43 @@ end)
 
 test("a piece that needs a profession is not asked of everyone", function()
     local ns = Load()
-    local spec = Spec(ns, "enhancement")
-    local plan = ns.Route.Build(spec, "preraid", "best", Never, 60)
-    local waist = StepOf(plan, "WAIST")
-    check(waist.ladder[1].needs == "TAILOR", "the first belt is a tailor's")
-    check(not waist.item.needs, "another belt is aimed for: " .. waist.item[2])
+    local spec = Own({ slot = "WAIST", { 1, "Tailor's", needs = "TAILOR", src = { "craft", "TAILOR" } },
+        { 2, "Anyone's", src = { "craft", "LW" } } })
+    local waist = StepOf(ns.Route.Build(spec, "preraid", "best", Never, 60), "WAIST")
+    eq(waist.item[1], 2, "another belt is aimed for")
     -- A tailor who wears it has the slot done.
-    plan = ns.Route.Build(spec, "preraid", "best", Having(228190), 60)
-    waist = StepOf(plan, "WAIST")
+    waist = StepOf(ns.Route.Build(spec, "preraid", "best", Having(1), 60), "WAIST")
     check(waist.done, "done for who wears it")
-    eq(waist.item[1], 228190, "and shows it")
+    eq(waist.item[1], 1, "and shows it")
 end)
 
 test("owning the piece, or a better one, finishes the slot", function()
     local ns = Load()
-    local spec = Spec(ns, "restoration")
-    local plan = ns.Route.Build(spec, "preraid", "best", Having(13969, 18527), 60)
+    local spec = Own({ slot = "LEGS", { 1, "Best", src = { "craft", "LW" } }, { 2, "Next", src = { "dungeon", "DM", "x" } } },
+        { slot = "HEAD", { 3, "Head", src = { "craft", "LW" } } })
+    local plan = ns.Route.Build(spec, "preraid", "best", Having(1, 3), 60)
     eq(plan.done, 2, "two slots done")
-    check(StepOf(plan, "WRIST").done, "wrists")
+    check(StepOf(plan, "LEGS").done, "legs")
     -- A lesser piece does not finish the slot in best mode...
-    plan = ns.Route.Build(spec, "preraid", "best", Having(18386), 60)
+    plan = ns.Route.Build(spec, "preraid", "best", Having(2), 60)
     local legs = StepOf(plan, "LEGS")
-    check(not legs.done, "Padre's Trousers are not the best legs")
-    eq(legs.have[1], 18386, "but they are noted")
+    check(not legs.done, "the second one is not the best")
+    eq(legs.have[1], 2, "but it is noted")
     -- ...and the best piece finishes it in fast mode too.
-    plan = ns.Route.Build(spec, "preraid", "fast", Having(252561), 60)
-    check(StepOf(plan, "HEAD").done, "the best head counts in fast mode")
+    plan = ns.Route.Build(spec, "preraid", "fast", Having(1), 60)
+    check(StepOf(plan, "LEGS").done, "the best one counts in fast mode")
 end)
 
 test("finished groups sink, finished steps go last in their group", function()
     local ns = Load()
-    local spec = Spec(ns, "restoration")
-    local plan = ns.Route.Build(spec, "preraid", "best", Having(16058, 12945, 18471), 60)
-    local groups = plan.groups
+    local spec = Own({ slot = "HEAD", { 1, "a", src = { "dungeon", "BRD", "x" } } },
+        { slot = "NECK", { 2, "b", src = { "dungeon", "SCHOLO", "x" } } },
+        { slot = "FEET", { 3, "c", src = { "dungeon", "SCHOLO", "y" } } })
+    local groups = ns.Route.Build(spec, "preraid", "best", Having(1, 2), 60).groups
+    eq(groups[1].key, "zone:SCHOLO", "what is left comes first")
     eq(groups[#groups].todo, 0, "the finished group is last")
-    plan = ns.Route.Build(spec, "preraid", "best", Having(18527), 60)
-    for _, group in ipairs(plan.groups) do
-        local seenDone = false
-        for _, step in ipairs(group.steps) do
-            if step.done then seenDone = true else check(not seenDone, "a to-do after a done step in " .. group.key) end
-        end
-    end
+    eq(groups[1].steps[1].item[1], 3, "the piece to get first")
+    check(groups[1].steps[2].done, "the one held after it")
 end)
 
 test("both rings and both trinkets are steps of their own", function()
@@ -592,14 +643,23 @@ test("the PvP list goes blue with honor, then epic by rank", function()
     eq(StepOf(plan, "CHEST").have[1], 273357, "blue chest noted")
 end)
 
-test("the raid list waits for the loot and says so", function()
+test("the raid list is Wowhead's, or waits for it and says so", function()
     local ns = Load()
     for _, spec in ipairs(ns.Data.Class("SHAMAN").specs) do
         local plan = ns.Route.Build(spec, "raid", "best", Never, 60)
-        eq(plan.total, 1, spec.key .. ": only the access to Onyxia")
-        eq(plan.groups[1].steps[1].item[1], 16309, "Drakefire Amulet")
-        check(plan.notes and plan.notes[1].enUS:match("not listed here yet"), "the note says the loot is missing")
+        eq(StepOf(plan, "ATTUNE").item[1], 16309, spec.key .. ": the access to Onyxia")
+        if spec.lists.raid.updated then
+            check(plan.total > 10, spec.key .. ": a piece per slot")
+        else
+            eq(plan.total, 1, spec.key .. ": only the access")
+            check(plan.notes[1].enUS:match("not listed here yet") or plan.notes[1].enUS:match("none is listed"),
+                "the note says the loot is missing")
+        end
     end
+    local drop = { 1, "x", src = { "raid", "HYJAL", "Kathris" } }
+    eq(ns.Data.SourceText(drop), "Hyjal Summit: Kathris", "a raid drop names the raid and the boss")
+    eq(ns.Data.SourceText(drop, true), "Kathris", "the boss alone under the raid's title")
+    eq(ns.NextTitle({ group = { key = "raid:HYJAL", title = "Hyjal Summit" } }), "Run Hyjal Summit", "a raid to run")
 end)
 
 test("the counts of the three lists", function()
@@ -670,11 +730,12 @@ test("a new piece is announced once, not what was there at first login", functio
     ns.Fire("PLAYER_EQUIPMENT_CHANGED")
     RunTimers()
     local first = #chat
-    world.bags[0][1] = 13969
+    local head = Spec(ns, "elemental").lists.preraid.slots[1][1]
+    world.bags[0][1] = head[1]
     ns.Fire("BAG_UPDATE_DELAYED")
     RunTimers()
     eq(#chat, first + 2, "one line for the new piece, one for what comes next")
-    check(chat[first + 1]:match("Loomguard Armbraces"), "it names the piece: " .. tostring(chat[first + 1]))
+    check(chat[first + 1]:find(head[2], 1, true), "it names the piece: " .. tostring(chat[first + 1]))
     check(chat[first + 2]:match("Next: .+ %(%d+ to get%)"), "then the next step: " .. tostring(chat[first + 2]))
     ns.Fire("BAG_UPDATE_DELAYED")
     RunTimers()
@@ -686,7 +747,8 @@ test("several new pieces at once are followed by one next line", function()
     ns.Fire("PLAYER_EQUIPMENT_CHANGED")
     RunTimers()
     local first = #chat
-    world.bags[0][1], world.bags[0][2] = 13969, 16667
+    local slots = Spec(ns, "elemental").lists.preraid.slots
+    world.bags[0][1], world.bags[0][2] = slots[1][1][1], slots[2][1][1]
     ns.Fire("BAG_UPDATE_DELAYED")
     RunTimers()
     eq(#chat, first + 3, "two pieces, one next line")
@@ -914,7 +976,11 @@ test("the window shows names, sources, counts and the date", function()
     check(text:match("Pré%-raid 1/"), "the tab counts")
     check(text:match("1 / %d+ emplacements"), "the progress line")
     check(text:match("Artisanat ou hôtel des ventes"), "a group title")
-    check(text:match("Listes vérifiées le 2026%-11%-28"), "the date of the lists")
+    check(text:find("Liste de Wowhead, mise à jour le " .. Spec(ns, "restoration").lists.preraid.updated, 1, true),
+        "the date of Wowhead's list")
+    GearPathCharDB.list = "pvp"
+    ns.UI.Render()
+    check(Texts():find("Listes vérifiées le " .. ns.Data.Class("SHAMAN").checked, 1, true), "the date of the others")
     check(text:match("obtenu"), "the owned mark")
 end)
 
@@ -1063,7 +1129,24 @@ test("the tooltip gives the source and the other pieces of the slot", function()
     row.scripts.OnEnter(row)
     local lines = table.concat(GameTooltip.lines, "\n")
     check(lines:match("item " .. row.step.item[1]), "the game's tooltip of the item")
-    check(lines:match("Knowledge of the Timbermaw"), "the tailor's belt is in the ladder")
+    check(lines:find("1. " .. row.step.ladder[1][2] .. " (BiS) - ", 1, true), "Wowhead's best first, with its word")
+    check(lines:find(row.step.ladder[2][2], 1, true), "and the piece after it")
+    check(not lines:match("two%-hand"), "no weapon line on a belt")
+    -- The main hand tells the two-hand weapons it stands against.
+    GearPathCharDB.spec = "restoration"
+    ns.UI.Render()
+    row = nil
+    for _ = 1, 40 do
+        for _, candidate in ipairs(Rows()) do
+            if candidate.step.slot == "MAINHAND" then row = candidate end
+        end
+        if row then break end
+        GearPathFrame.scripts.OnMouseWheel(GearPathFrame, -1)
+    end
+    row.scripts.OnEnter(row)
+    lines = table.concat(GameTooltip.lines, "\n")
+    check(lines:find("Or a two-hand weapon:", 1, true), "the two-hand line")
+    check(lines:find(row.step.twoHand[1][2], 1, true), "and its first piece")
     check(lines:match("Click"), "the click hint")
 end)
 

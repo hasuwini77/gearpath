@@ -6,10 +6,13 @@ local L = ns.L
 --
 -- A class:   { checked = "YYYY-MM-DD", faction = "Horde", specs = { spec, ... } }
 -- A spec:    { key = "restoration", tab = 3, role = "HEAL", lists = { preraid = list, pvp = list, raid = list } }
--- A list:    { notes = { { enUS = "...", frFR = "..." }, ... }, slots = { slot, ... } }
+-- A list:    { notes = { { enUS = "...", frFR = "..." }, ... }, slots = { slot, ... },
+--              updated = "YYYY-MM-DD" (the date of Wowhead's guide, when the list is Wowhead's) }
 -- A slot:    { slot = "HEAD", item, item, ... }   first item = the piece to aim for,
---            the others are easier stand-ins, best first.
+--            the others are stand-ins, best first. A list with MAINHAND,
+--            OFFHAND and TWOHAND shows one side only: see Route.Slots.
 -- An item:   { id, "English name", lvl = required level, boe = true,
+--              grade = "BIS" | "GREAT" | "GOOD" | "OPTION" (Wowhead's word for it),
 --              long = true (a long haul: the route adds an easier piece to wear meanwhile),
 --              needs = "TAILOR" (only wearable with that profession), src = source }
 -- A source:  { "quest", "Quest name", ZONE }      { "dungeon", ZONE, "Boss" }
@@ -17,7 +20,8 @@ local L = ns.L
 --            { "craft", PROFESSION }              { "ah" }  or  { "ah", rare = true }
 --            { "chain", KEY [, turn-in number] }  { "rep", FACTION, standing 5-8 [, "Npc", ZONE] }
 --            { "honor" }                          { "rank", number, seal = true }
---            { "raid", ZONE, "Boss" }
+--            { "raid", ZONE, "Boss" }             { "world", "Npc", ZONE } (a rare enemy outside)
+-- A boss is a name, "several bosses" or "trash".
 local Data = { classes = {} }
 ns.Data = Data
 
@@ -27,12 +31,14 @@ Data.LISTS = { "preraid", "pvp", "raid" }
 -- them in the route. A zone missing here is a place in the open world.
 Data.DUNGEONS = {
     MARA = 46,
+    TEMPLE = 50,
     BRD = 52,
     DM = 54,
     BLACKMAW = 55,
     BRS = 55,
     STRAT = 58,
     SCHOLO = 58,
+    SHAPERS = 58,
 }
 
 function Data.Register(token, class)
@@ -108,6 +114,8 @@ function Data.Group(item)
     elseif kind == "dungeon" then
         local zone = src[2]
         return "zone:" .. zone, DungeonTier(zone), L["ZONE_" .. zone], Data.DUNGEONS[zone]
+    elseif kind == "world" then
+        return "world", 44, L.GROUP_WORLD
     elseif kind == "chain" then
         return "chain", 45, L.GROUP_CHAIN
     elseif kind == "token" then
@@ -130,8 +138,8 @@ function Data.Effort(item)
 end
 
 local function Boss(name)
-    if name == "any boss" then return L.BOSS_ANY end
     if name == "several bosses" then return L.BOSS_SEVERAL end
+    if name == "trash" then return L.BOSS_TRASH end
     return name
 end
 
@@ -168,7 +176,10 @@ function Data.SourceText(item, short)
         return L.SRC_HONOR
     elseif kind == "rank" then
         return (src.seal and L.SRC_RANK_SEAL or L.SRC_RANK):format(src[2])
+    elseif kind == "world" then
+        return L.SRC_WORLD:format(src[2], L["ZONE_" .. src[3]])
     elseif kind == "raid" then
+        if short then return Boss(src[3]) end
         return L.SRC_RAID:format(L["ZONE_" .. src[2]], Boss(src[3]))
     end
     return "?"

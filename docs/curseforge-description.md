@@ -29,9 +29,9 @@ Click a row to tick a piece yourself, for one that sits on an alt or in the mail
 
 ## Where the lists come from
 
-Every item is checked against Wowhead's Forever tooltips. The picks come from published Forever guides, which disagree with each other and change often. The date of the last check shows at the bottom of the window, and the repository says what was verified and what was not.
+The Pre-raid and Raid lists are those of Wowhead's Forever guides, in their order. The PvP lists compare three published guides. Every item is checked against Wowhead's tooltips. The date of the guide shows at the bottom of the window, and a newer list comes with a new version of the addon.
 
-The Raid list only holds the access to Onyxia's Lair for now. Raid loot comes next.
+The Raid list is filled for Elemental, the one spec Wowhead has a raid list for. Restoration and Enhancement hold the access to Onyxia's Lair until then.
 
 ## Report a wrong list
 
@@ -67,9 +67,9 @@ Clique une ligne pour cocher une pièce toi-même, si elle est sur un reroll ou 
 
 ## D'où viennent les listes
 
-Chaque objet est vérifié sur les infobulles Forever de Wowhead. Les choix viennent des guides Forever publiés, qui ne sont pas d'accord entre eux et changent souvent. La date de la dernière vérification est en bas de la fenêtre.
+Les listes Pré-raid et Raid sont celles des guides Forever de Wowhead, dans leur ordre. Les listes JcJ comparent trois guides publiés. Chaque objet est vérifié sur les infobulles de Wowhead. La date du guide est en bas de la fenêtre, et une liste plus récente arrive avec une nouvelle version de l'addon.
 
-La liste Raid ne contient que l'accès au repaire d'Onyxia pour l'instant. Le butin de raid vient ensuite.
+La liste Raid est remplie pour Élémentaire, la seule spé pour laquelle Wowhead en a une. Restauration et Amélioration ne contiennent que l'accès au repaire d'Onyxia en attendant.
 
 Gratuit et open source (MIT). Fait par un joueur de la guilde Team Baguette.
 ```

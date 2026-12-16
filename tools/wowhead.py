@@ -29,15 +29,16 @@ def _get(url):
     return None
 
 
-def tooltip(item_id, locale=""):
+def tooltip(item_id, locale="", kind="item"):
     """The tooltip JSON of one item, or None. locale is "" (English) or "fr"."""
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, "%s-%s.json" % (item_id, locale or "en"))
+    prefix = "" if kind == "item" else kind + "-"
+    path = os.path.join(CACHE, "%s%s-%s.json" % (prefix, item_id, locale or "en"))
     if os.path.exists(path):
         with open(path) as handle:
             return json.load(handle)
     prefix = locale + "/" if locale else ""
-    text = _get("https://nether.wowhead.com/forever/%stooltip/item/%s" % (prefix, item_id))
+    text = _get("https://nether.wowhead.com/forever/%stooltip/%s/%s" % (prefix, kind, item_id))
     if not text:
         return None
     try:
@@ -49,6 +50,14 @@ def tooltip(item_id, locale=""):
     with open(path, "w") as handle:
         json.dump(data, handle)
     time.sleep(0.15)
+    return data
+
+
+def entity(kind, number):
+    """The tooltip JSON of an "npc" or a "quest": its name, and where an npc stands."""
+    data = tooltip(number, kind=kind)
+    if not data:
+        raise KeyError("no tooltip for %s %s" % (kind, number))
     return data
 
 

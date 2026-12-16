@@ -9,6 +9,7 @@ The logic runs against a mocked client in the tests. If something looks wrong in
 ## What it does
 
 - **Next step**, at the top: the one thing to do now ("Run Dire Maul") and the pieces it gives. It is the easiest source that still has a piece you can wear at your level. `/gearpath next` says it in chat.
+- **Click a piece to see the way**: where to go ("Go to Scholomance"), what to do there, and the arrow to it. A quest leads to its giver, then to the dungeon, then back, as your quest log moves on. The way holds when the window closes and after a new login, until the piece is yours.
 - Three lists per spec: **Pre-raid**, **PvP** and **Raid**.
 - One row per slot: the piece to aim for, and where it comes from.
 - Rows are grouped by source, easiest first: quests in the world, vendors, dungeons from the lowest to the highest, crafted or auction house, long quest lines, rare world drops, the dungeon currency vendor, reputations, PvP vendor, PvP ranks. A run gives its pieces for free, so buying comes after the dungeons.
@@ -18,10 +19,20 @@ The logic runs against a mocked client in the tests. If something looks wrong in
 - Hover a row: the game's tooltip, the source, and the other pieces of that slot, best first, with Wowhead's word for each (BiS, great, good).
 - A main hand and an off hand, or a two-hand weapon: the list shows the two-hand one to who holds one.
 - Pieces you wear, carry or keep in the bank are ticked on their own. The bank is read when you open it.
-- Click a row to tick it yourself (a piece on an alt or in the mail). Shift-click links it in chat.
+- Click the box of a row to tick the piece yourself (on an alt, in the mail). Shift-click the row links it in chat.
 - A piece that needs a profession to be worn is only shown to those who already wear it.
 
 The Raid list holds a piece per slot for Elemental, the one spec Wowhead has a raid list for. Enhancement and Restoration hold the access to Onyxia's Lair until it has theirs.
+
+## What points the way
+
+The first of these that is there:
+
+1. **DropOff**, when it offers trips to other addons: the flights, the boats and the line on the map.
+2. **TomTom**: its arrow.
+3. The game's own map pin.
+
+Without any of them the window still says where to go, with the zone and the position. A piece with no place (a craft, the auction house, the Darkmoon tickets) says what to do instead.
 
 ## Commands
 
@@ -58,7 +69,8 @@ The snapshot holds your class, level, talent points per tree, the list pieces yo
 1. Copy `Data/Shaman.lua` to `Data/<Class>.lua` and call `ns.Data.Register("<CLASSTOKEN>", { ... })`. The format is described at the top of `Data.lua`.
 2. Add the file to `GearPath.toc` after `Data\Shaman.lua`, and to `FILES` in `tests/run.lua`.
 3. Add any new zone, faction or quest line name to `Locales.lua`, in English and in French, and any new dungeon to `Data.DUNGEONS` with the level it opens at.
-4. Run `luajit tests/run.lua` and `python3 tools/verify_items.py`.
+4. Add the new dungeons, vendors and quests to `Places.lua`, with the map id and the position Wowhead gives. The tests name a piece without a place.
+5. Run `luajit tests/run.lua` and `python3 tools/verify_items.py`.
 
 ### Reading Wowhead's guides again
 

@@ -6,6 +6,7 @@ ns.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadat
 if type(ns.version) ~= "string" or ns.version:find("@", 1, true) then ns.version = "dev" end
 
 local LOG_MAX = 100
+local FOCUS_DELAY = 3       -- after the login: TomTom and DropOff finish their own start-up first
 local RESCAN_DELAY = 0.3    -- bag events come in bursts: one scan for the lot
 
 ---------------------------------------------------------------------------
@@ -293,6 +294,27 @@ local function Announce()
     end
 end
 
+-- The arrow follows the piece in focus. (Focus.lua is missing after an
+-- update followed by /reload: the game reads a new file only when it is
+-- started again.)
+local function Follow()
+    if ns.Focus then Guarded("focus", ns.Focus.Update) end
+end
+
+-- A click on a row: the way to that piece.
+function ns.FocusOn(id)
+    if not (ns.Focus and ns.Places and ns.Nav) then return ns.Print(L.RESTART) end
+    Guarded("focus", ns.Focus.Set, id)
+    ns.Refresh()
+end
+
+-- A click on a checkbox: the player says the piece is theirs, or not.
+function ns.Tick(id)
+    ns.Owned.Toggle(id)
+    Follow()
+    ns.Refresh()
+end
+
 local scanPending = false
 
 local function Rescan()
@@ -301,6 +323,7 @@ local function Rescan()
         ns.Owned.Scan()
         Announce()
     end)
+    Follow()
     ns.Refresh()
 end
 
@@ -398,7 +421,8 @@ local function Snapshot()
         "C_Item.GetItemIconByID", "GetItemIcon", "C_Item.RequestLoadItemDataByID", "GetTalentTabInfo",
         "ChatEdit_InsertLink", "ChatFrameUtil.InsertLink", "issecretvalue", "BackdropTemplateMixin",
         "C_ClassTalents.GetActiveConfigID", "C_Traits.GetConfigInfo", "C_Traits.GetTreeNodes",
-        "C_Traits.GetNodeInfo",
+        "C_Traits.GetNodeInfo", "C_Map.SetUserWaypoint", "C_Map.OpenWorldMap", "C_QuestLog.IsOnQuest",
+        "C_QuestLog.ReadyForTurnIn", "C_QuestLog.IsQuestFlaggedCompleted", "C_QuestLog.IsComplete",
     }) do
         snapshot.api[path] = Exists(path)
     end
@@ -419,6 +443,19 @@ local function Snapshot()
                 next = nextUp and ("%s: %d steps"):format(nextUp.group.key, #nextUp.steps) or nil,
             }
         end
+    end
+    if ns.Places and ns.Nav and ns.Focus then
+        -- The zone each place is on as this client names it: a wrong map id
+        -- shows as a wrong name.
+        snapshot.places = {}
+        for key, point in pairs(ns.Places.All()) do
+            snapshot.places[key] = ("%d %s %.1f, %.1f"):format(point[1], ns.Places.ZoneName(point[1]) or "?",
+                point[2], point[3])
+        end
+        local item, _, stop = ns.Focus.Get()
+        snapshot.focus = item and { id = item[1], name = item[2], stop = stop and stop.name, phase = stop and stop.phase }
+        snapshot.nav = ns.Nav.State()
+        snapshot.trip = ns.Nav.Trip()
     end
     -- The bag numbering of this client, to check the bank scan against.
     if type(Enum) == "table" and type(Enum.BagIndex) == "table" then
@@ -502,6 +539,10 @@ local handlers = {
         SlashCmdList.GEARPATH = Slash
         Guarded("minimap", ns.MinimapButton.Refresh)
         QueueScan()
+        After(FOCUS_DELAY, function()
+            if ns.Focus then Guarded("focus", ns.Focus.Start) end
+            ns.Refresh()
+        end)
     end,
     BAG_UPDATE_DELAYED = function()
         if bankOpen then ScanBank() else QueueScan() end
@@ -525,6 +566,23 @@ local handlers = {
 for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
     "TRAIT_CONFIG_UPDATED" }) do
     handlers[event] = function() TalentsChanged(event) end
+end
+
+-- A quest taken, finished or handed in: the next stop may be another one.
+-- These come at every kill of a quest, so the bags are not read again.
+local followPending = false
+
+for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "UNIT_QUEST_LOG_CHANGED" }) do
+    handlers[event] = function()
+        local saved = type(GearPathCharDB) == "table" and GearPathCharDB
+        if followPending or not saved or not saved.focus then return end
+        followPending = true
+        After(RESCAN_DELAY, function()
+            followPending = false
+            Follow()
+            ns.Refresh()
+        end)
+    end
 end
 
 for event in pairs(handlers) do
